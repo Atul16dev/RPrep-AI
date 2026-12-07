@@ -3,7 +3,7 @@ const { OAuth2Client } = require("google-auth-library");
 const cloudinary = require("../config/cloudinary");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const tokenBlacklistModel = require("../models/blacklist.model");
+const { blacklistToken } = require("../services/tokenBlacklist.service");
 const crypto = require("crypto");
 const pendingRegistrationModel = require("../models/pendingRegistration.model");
 const passwordResetModel = require("../models/passwordReset.model");
@@ -717,11 +717,7 @@ async function logoutUserController(req, res) {
         ? new Date(decoded.exp * 1000)
         : new Date(Date.now() + SESSION_MAX_AGE_MS);
 
-      await tokenBlacklistModel.updateOne(
-        { token },
-        { $setOnInsert: { token, expiresAt } },
-        { upsert: true }
-      );
+      await blacklistToken(token, expiresAt);
     } catch (error) {
       console.error("Token blacklist write failed:", error.message);
     }

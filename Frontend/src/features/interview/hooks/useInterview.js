@@ -4,7 +4,7 @@ import {
   getInterviewReportById,
   deleteInterviewReport,
 } from "../services/interview.api";
-import { useCallback, useContext } from "react";
+import { useCallback, useContext, useState } from "react";
 import { InterviewContext } from "../interview.context.definition";
 
 export const useInterview = () => {
@@ -27,15 +27,26 @@ export const useInterview = () => {
     setHistoryError,
   } = context;
   const setLoading = setloading;
+  const [generationProgress, setGenerationProgress] = useState({
+    progress: 0,
+    stageMessage: "",
+  });
 
   const generateReport = async ({ jobDescription, selfDescription, resumeFile }) => {
     setloading(true);
+    setGenerationProgress({ progress: 5, stageMessage: "Uploading resume..." });
     let response = null;
     try {
       response = await generateInterviewReport({
         jobDescription,
         selfDescription,
         resumeFile,
+        onProgress: (jobUpdate) => {
+          setGenerationProgress({
+            progress: jobUpdate?.progress ?? 0,
+            stageMessage: jobUpdate?.stageMessage || "Processing...",
+          });
+        },
       });
       setreport(response.interviewReport);
     } finally {
@@ -93,6 +104,7 @@ export const useInterview = () => {
 
   return {
     loading,
+    generationProgress,
     report,
     reports,
     reportsPagination,

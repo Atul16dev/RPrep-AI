@@ -8,12 +8,14 @@ const { createRateLimiter } = require("../middlewares/rateLimit.middleware")
 const authLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 30,
+  namespace: "auth",
   message: "Too many authentication requests. Please try again later.",
 })
 
 const otpLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 15,
+  namespace: "otp",
   message: "Too many OTP requests. Please wait a few minutes and try again.",
 })
 

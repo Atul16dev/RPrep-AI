@@ -22,7 +22,7 @@ const MAX_JOB_DESCRIPTION_CHARS = 20000;
 const MAX_SELF_DESCRIPTION_CHARS = 10000;
 
 const Home = () => {
-  const { loading, generateReport } = useInterview();
+  const { loading, generationProgress, generateReport } = useInterview();
   const [jobDescription, setJobDescription] = useState("");
   const [selfDescription, setSelfDescription] = useState("");
   const [error, setError] = useState("");
@@ -103,13 +103,20 @@ const Home = () => {
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
+          requestError.message ||
           "Unable to generate the report. Please try again."
       );
     }
   };
 
   if (loading) {
-    return <LoadingScreen message="Analyzing your resume and generating your interview plan" />;
+    return (
+      <LoadingScreen
+        message="Building your interview preparation report"
+        progress={generationProgress.progress}
+        stage={generationProgress.stageMessage}
+      />
+    );
   }
 
   return (

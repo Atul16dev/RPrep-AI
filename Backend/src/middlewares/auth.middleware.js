@@ -1,5 +1,5 @@
 const jwt = require("jsonwebtoken")
-const tokenBlacklistModel = require("../models/blacklist.model")
+const { isTokenBlacklisted } = require("../services/tokenBlacklist.service")
 
 async function authUser(req, res, next){
     const token = req.cookies?.token
@@ -18,9 +18,9 @@ async function authUser(req, res, next){
 
     try {
         // The blacklist check allows logout to revoke JWTs before their expiration.
-        const isTokenBlacklisted = await tokenBlacklistModel.findOne({ token }).lean()
+        const blacklisted = await isTokenBlacklisted(token)
 
-        if(isTokenBlacklisted){
+        if(blacklisted){
             return res.status(401).json({
                 message: "token is invalid"
             })

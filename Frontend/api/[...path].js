@@ -68,7 +68,7 @@ export default function proxyApiRequest(req, res) {
         upstreamResponse.pipe(res)
     })
 
-    upstreamRequest.setTimeout(60_000, () => {
+    upstreamRequest.setTimeout(120_000, () => {
         upstreamRequest.destroy(new Error("Upstream API request timed out"))
     })
 

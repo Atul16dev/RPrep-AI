@@ -2,6 +2,7 @@ require("dotenv").config()
 const mongoose = require("mongoose")
 const app = require("./src/app")
 const connectToDB = require("./src/config/database")
+const { getRedisClient, closeRedisClients } = require("./src/config/redis")
 
 const requiredStartupEnvVars = ["MONGO_URI", "JWT_SECRET"]
 
@@ -21,6 +22,7 @@ function registerShutdownHandlers() {
         if (activeServer) {
             await new Promise((resolve) => activeServer.close(resolve))
         }
+        await closeRedisClients()
         if (mongoose.connection.readyState !== 0) {
             await mongoose.connection.close()
         }
@@ -34,6 +36,7 @@ function registerShutdownHandlers() {
 async function startServer() {
     validateStartupEnv()
     registerShutdownHandlers()
+    getRedisClient()
 
     while (true) {
         try {

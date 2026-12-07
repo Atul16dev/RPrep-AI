@@ -181,7 +181,10 @@ Then configure the required environment variables.
 | `PORT`                   | Backend server port                        |
 | `CORS_ORIGIN`            | Allowed frontend origin(s)                 |
 | `NODE_ENV`               | Application environment                    |
-| `HISTORY_RETENTION_DAYS` | Report history retention period            |
+| `HISTORY_RETENTION_DAYS` | Report history retention period (default 30 days)                 |
+| `REDIS_URL`              | Optional Redis connection URL for queue events, rate limit & cache |
+| `AI_CACHE_DAYS`          | AI report cache TTL in days (default 7)                            |
+| `DAILY_AI_REPORT_LIMIT`  | Max non-cached AI reports generated per user per day (default 15)  |
 
 ### Run the Backend
 

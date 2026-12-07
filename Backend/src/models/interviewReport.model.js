@@ -189,6 +189,7 @@ const interviewReportSchema = new mongoose.Schema(
 const historyRetentionSeconds = historyRetentionDays * 24 * 60 * 60;
 
 interviewReportSchema.index({ user: 1, createdAt: -1 });
+interviewReportSchema.index({ position: "text", jobDescription: "text" });
 // MongoDB's TTL monitor removes reports after the configured retention interval.
 interviewReportSchema.index(
     { createdAt: 1 },

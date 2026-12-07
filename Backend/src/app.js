@@ -1,6 +1,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
+const { getRedisStatus } = require("./config/redis");
 
 const cookieParser = require("cookie-parser")
 const cors = require("cors")
@@ -73,7 +74,8 @@ app.get("/health", (req, res) => {
 
     res.status(databaseConnected ? 200 : 503).json({
         status: databaseConnected ? "ok" : "unavailable",
-        database: databaseConnected ? "connected" : "disconnected"
+        database: databaseConnected ? "connected" : "disconnected",
+        redis: getRedisStatus()
     })
 })
 

@@ -1,7 +1,7 @@
 import axios from "axios";
 
 // In production, an empty base URL keeps /api requests on the frontend origin.
-const apiBaseURL =
+export const apiBaseURL =
   import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:3000" : "");
 
 export const api = axios.create({
