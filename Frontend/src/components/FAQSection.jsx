@@ -2,29 +2,34 @@ import React, { useState } from "react";
 import { ChevronDown } from "lucide-react";
 
 export default function FAQSection() {
-  const [openIndex, setOpenIndex] = useState(null);
+  const [openIndex, setOpenIndex] = useState(0);
 
   const faqs = [
     {
       question: "What do I need to generate a report?",
-      answer: "You need three things: your resume (PDF format), the job description for the position you're applying for, and a brief self-description highlighting your key strengths and career goals."
+      answer:
+        "You need three things: your resume in PDF format (up to 3 MB), the job description for the position you're targeting, and a brief self-description highlighting your background and key strengths.",
     },
     {
       question: "Can I download my report?",
-      answer: "Yes! After your report is generated, you can download it as a PDF file to save offline, share with mentors, or keep for your records."
+      answer:
+        "Yes. Every generated report can be exported as a structured Light or Dark themed PDF for offline review.",
     },
     {
       question: "Can I upload a PDF resume?",
-      answer: "Yes, we support PDF resumes. Simply upload your resume file and we'll extract and analyze your information to create a personalized interview report."
+      answer:
+        "Yes. Your PDF resume is parsed securely in memory to extract your experience, skills, and projects without storing raw files.",
     },
     {
       question: "Do I need an account?",
-      answer: "Yes, you'll need to create a free account to generate your interview report. This helps us save your reports and provide you with a personalized experience."
+      answer:
+        "Yes, a free account lets you securely save your report history, search past analyses, and track preparation plan progress.",
     },
     {
       question: "Is my data secure?",
-      answer: "Absolutely! Your data is encrypted and securely stored. We follow industry-standard security practices to protect your personal information and uploaded documents."
-    }
+      answer:
+        "Authentication uses HttpOnly cookies, passwords are hashed with bcrypt, and reports are scoped strictly to your account with configurable history retention.",
+    },
   ];
 
   const toggleFAQ = (index) => {
@@ -32,35 +37,40 @@ export default function FAQSection() {
   };
 
   return (
-    <div className="faq-section" id="faq">
+    <section className="faq-section" id="faq">
       <div className="faq-container">
-        <h2 className="faq-title">Frequently Asked Questions</h2>
+        <span className="section-eyebrow">FAQ</span>
+        <h2 className="section-title">Frequently Asked Questions</h2>
 
         <div className="faq-list">
-          {faqs.map((faq, index) => (
-            <div key={index} className="faq-item">
-              <button
-                className="faq-question"
-                type="button"
-                aria-expanded={openIndex === index}
-                aria-controls={`faq-answer-${index}`}
-                onClick={() => toggleFAQ(index)}
-              >
-                <span>{faq.question}</span>
-                <ChevronDown
-                  size={20}
-                  className={`faq-icon ${openIndex === index ? "open" : ""}`}
-                />
-              </button>
-              {openIndex === index && (
-                <div className="faq-answer" id={`faq-answer-${index}`}>
-                  <p>{faq.answer}</p>
-                </div>
-              )}
-            </div>
-          ))}
+          {faqs.map((faq, index) => {
+            const isOpen = openIndex === index;
+            return (
+              <div key={index} className={`faq-item ${isOpen ? "is-open" : ""}`}>
+                <button
+                  className="faq-question"
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={`faq-answer-${index}`}
+                  onClick={() => toggleFAQ(index)}
+                >
+                  <span>{faq.question}</span>
+                  <ChevronDown
+                    size={18}
+                    className={`faq-icon ${isOpen ? "open" : ""}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isOpen && (
+                  <div className="faq-answer" id={`faq-answer-${index}`}>
+                    <p>{faq.answer}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

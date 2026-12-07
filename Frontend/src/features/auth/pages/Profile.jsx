@@ -2,11 +2,12 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import LoadingScreen from "../../../components/LoadingScreen";
+import AppHeader from "../../../components/AppHeader";
 import "../profile.scss";
 
 const ProfilePage = () => {
   const navigate = useNavigate();
-  const { user, loading, handleUpdateProfile } = useAuth();
+  const { user, initializing, handleUpdateProfile } = useAuth();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [photoURL, setPhotoURL] = useState("");
@@ -15,9 +16,18 @@ const ProfilePage = () => {
   const [saving, setSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState("");
   const fileInputRef = React.useRef(null);
+  const readerRef = React.useRef(null);
 
   useEffect(() => {
-    if (!loading && !user) {
+    return () => {
+      if (readerRef.current && readerRef.current.readyState === FileReader.LOADING) {
+        readerRef.current.abort();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!initializing && !user) {
       navigate("/login", { replace: true });
       return;
     }
@@ -28,13 +38,14 @@ const ProfilePage = () => {
       setPhotoURL(user.photoURL || "");
       setPreviewURL(user.photoURL || "");
     }
-  }, [user, loading, navigate]);
+  }, [user, initializing, navigate]);
 
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (!file.type.startsWith("image/")) {
-        setProfileMessage("Please select a valid image file.");
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];
+      if (!allowedTypes.includes(file.type)) {
+        setProfileMessage("Please select a JPEG, PNG, or WebP image file.");
         e.target.value = "";
         return;
       }
@@ -48,8 +59,12 @@ const ProfilePage = () => {
       setProfileMessage("");
       setSelectedFile(file);
 
-      // Preview the image locally; the selected file is uploaded only when the profile is saved.
+      if (readerRef.current && readerRef.current.readyState === FileReader.LOADING) {
+        readerRef.current.abort();
+      }
+
       const reader = new FileReader();
+      readerRef.current = reader;
       reader.onload = (event) => {
         setPreviewURL(event.target.result);
       };
@@ -68,15 +83,21 @@ const ProfilePage = () => {
   const handleSave = async () => {
     if (!user) return;
 
-    if (!displayName.trim()) {
+    const trimmedName = displayName.trim();
+    if (!trimmedName) {
       setProfileMessage("Display name cannot be empty.");
+      return;
+    }
+
+    if (trimmedName.length > 80) {
+      setProfileMessage("Display name must be 80 characters or fewer.");
       return;
     }
 
     setProfileMessage("");
     setSaving(true);
     const result = await handleUpdateProfile({
-      displayName: displayName.trim(),
+      displayName: trimmedName,
       profileImage: selectedFile,
     });
     setSaving(false);
@@ -86,7 +107,7 @@ const ProfilePage = () => {
       setPhotoURL(updatedUser.photoURL || "");
       setPreviewURL(updatedUser.photoURL || "");
       setSelectedFile(null);
-      navigate("/");
+      navigate("/dashboard");
       return;
     }
 
@@ -100,125 +121,122 @@ const ProfilePage = () => {
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-    navigate("/");
+    navigate("/dashboard");
   };
 
-  if (loading || !user) return <LoadingScreen message="Loading your profile" />;
+  if (initializing || !user) return <LoadingScreen message="Loading your profile" />;
 
   const avatarLetter = displayName?.charAt(0)?.toUpperCase() || "U";
 
   return (
-    <main className="profile-page">
-      <div className="profile-card">
-        <div className="profile-heading">
-          <span className="profile-eyebrow">ACCOUNT SETTINGS</span>
-          <h2>Update Profile</h2>
-          <p>Keep your profile ready for every interview.</p>
-        </div>
+    <div className="profile-shell">
+      <AppHeader />
 
-      {profileMessage && (
-        <div
-          className="profile-message"
-          role="alert"
-        >
-          {profileMessage}
-        </div>
-      )}
+      <main className="profile-page">
+        <div className="profile-card">
+          <div className="profile-heading">
+            <span className="profile-eyebrow">ACCOUNT SETTINGS</span>
+            <h1>Profile Settings</h1>
+            <p>Manage your display name and avatar across RPrep AI.</p>
+          </div>
 
-      <div
-        className="profile-avatar-section"
-      >
-        <button
-          type="button"
-          className="profile-avatar"
-          aria-label="Change profile photo"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {previewURL ? (
-            <img
-              src={previewURL}
-              alt="Profile Preview"
-              className="profile-avatar-image"
-            />
-          ) : (
-            avatarLetter
+          {profileMessage && (
+            <div className="profile-message" role="alert">
+              {profileMessage}
+            </div>
           )}
-        </button>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleFileSelect}
-          style={{ display: "none" }}
-        />
+          <div className="profile-avatar-section">
+            <button
+              type="button"
+              className="profile-avatar"
+              aria-label="Change profile photo"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {previewURL ? (
+                <img src={previewURL} alt="Profile Preview" className="profile-avatar-image" />
+              ) : (
+                avatarLetter
+              )}
+            </button>
 
-        <button
-          type="button"
-          className="profile-secondary-button"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          Change Photo
-        </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileSelect}
+              style={{ display: "none" }}
+            />
 
-        {selectedFile && (
-          <button
-            type="button"
-            className="profile-remove-button"
-            onClick={handleRemovePhoto}
-          >
-            Remove Selected
-          </button>
-        )}
-      </div>
+            <div className="profile-avatar-meta">
+              <span className="profile-avatar-hint">JPEG, PNG, or WebP · Max 5 MB</span>
+              <div className="profile-avatar-buttons">
+                <button
+                  type="button"
+                  className="profile-secondary-button"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Change Photo
+                </button>
 
-      <div className="profile-field">
-        <label htmlFor="display-name">
-          Display Name
-        </label>
-        <input
-          className="profile-input"
-          id="display-name"
-          type="text"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-        />
-      </div>
+                {selectedFile && (
+                  <button
+                    type="button"
+                    className="profile-remove-button"
+                    onClick={handleRemovePhoto}
+                  >
+                    Remove Selected
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
 
-      <div className="profile-field profile-email-field">
-        <label htmlFor="profile-email">
-          Email
-        </label>
-        <input
-          className="profile-input"
-          id="profile-email"
-          type="email"
-          value={email}
-          readOnly
-          disabled
-        />
-      </div>
+          <div className="profile-field">
+            <label htmlFor="display-name">Display Name</label>
+            <input
+              className="profile-input"
+              id="display-name"
+              type="text"
+              maxLength={80}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </div>
 
-      <div className="profile-actions">
-        <button
-          type="button"
-          className="profile-save-button"
-          onClick={handleSave}
-          disabled={saving}
-        >
-          {saving ? "Saving..." : "Save Profile"}
-        </button>
-        <button
-          type="button"
-          className="profile-cancel-button"
-          onClick={handleCancel}
-          disabled={saving}
-        >
-          Cancel
-        </button>
-      </div>
-      </div>
-    </main>
+          <div className="profile-field profile-email-field">
+            <label htmlFor="profile-email">Email</label>
+            <input
+              className="profile-input"
+              id="profile-email"
+              type="email"
+              value={email}
+              readOnly
+              disabled
+            />
+          </div>
+
+          <div className="profile-actions">
+            <button
+              type="button"
+              className="profile-save-button"
+              onClick={handleSave}
+              disabled={saving}
+            >
+              {saving ? "Saving..." : "Save Changes"}
+            </button>
+            <button
+              type="button"
+              className="profile-cancel-button"
+              onClick={handleCancel}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 };
 

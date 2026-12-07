@@ -1,6 +1,6 @@
-# Artify API
+# RPrep AI
 
-Artify API is a full-stack application that generates **AI-powered interview-preparation reports** from a user's **resume PDF, self-description, and job description**.
+RPrep AI is a full-stack application that generates **AI-powered interview-preparation reports** from a user's **resume PDF, self-description, and job description**.
 
 It consists of a React/Vite frontend and an Express/MongoDB backend, with support for AI-generated reports, authentication, email verification, password reset, Google sign-in, and profile photo uploads.
 
@@ -18,8 +18,8 @@ It consists of a React/Vite frontend and an Express/MongoDB backend, with suppor
 * 🔄 Password reset through email
 * 🖼️ Profile photo uploads using Cloudinary
 * 🗃️ MongoDB-based data storage
-* 📊 Report history with configurable retention
-* 🔒 Production-oriented security configuration
+* 📊 Report history with search, deletion, task progress tracking, and configurable retention
+* 🔒 Production-oriented security configuration (rate limiting, security headers, strict CORS)
 
 ---
 
@@ -79,7 +79,7 @@ It consists of a React/Vite frontend and an Express/MongoDB backend, with suppor
 ## 📁 Project Structure
 
 ```text
-Artify/
+Rprep AI/
 ├── Backend/
 │   ├── ...
 │   ├── .env.example
@@ -90,7 +90,11 @@ Artify/
 │   ├── .env.example
 │   └── package.json
 │
+├── scripts/
+│   └── dev.js
+├── .github/workflows/ci.yml
 ├── .gitignore
+├── package.json
 └── README.md
 ```
 
@@ -118,8 +122,24 @@ Make sure the following are installed:
 
 ```bash
 git clone <repository-url>
-cd Artify
+cd "Rprep AI"
 ```
+
+## 2. Quick Start (Run Frontend & Backend Together)
+
+From the root `Rprep AI` directory, you can install all dependencies and start both the Backend and Frontend in a single terminal:
+
+```bash
+npm run install:all
+npm run dev
+```
+
+Once both servers are ready, all URLs (`http://localhost:5173`, `/dashboard`, `/history`, `/profile`, `/login`, `/register`, `http://localhost:3000/api`, and `http://localhost:3000/health`) are printed together in the terminal. Press `Ctrl+C` to stop both servers cleanly.
+
+Other root scripts:
+- `npm test` — Run Backend and Frontend tests
+- `npm run lint` — Run Frontend Oxlint checks
+- `npm run build` — Build Frontend production bundle
 
 ---
 
@@ -318,6 +338,12 @@ Keep local secrets inside `.env` files and use `.env.example` only for safe vari
 
 ## Frontend
 
+Unit tests:
+
+```bash
+npm test
+```
+
 Lint:
 
 ```bash
@@ -348,13 +374,17 @@ For a shared origin, `/api` can be routed to the backend while leaving `VITE_API
 
 ## Backend
 
+Automated tests:
+
+```bash
+npm test
+```
+
 Production start command:
 
 ```bash
 npm start
 ```
-
-The backend currently does not have an automated test suite configured.
 
 ---
 
@@ -376,7 +406,7 @@ Before deploying:
 
 # 🛡️ Security Notes
 
-Artify API is designed to keep sensitive configuration outside the source repository.
+RPrep AI is designed to keep sensitive configuration outside the source repository.
 
 Before deployment, verify that:
 
@@ -390,7 +420,7 @@ Before deployment, verify that:
 
 # 📌 Project Status
 
-Artify API is currently structured as a full-stack application with a React/Vite frontend and an Express/MongoDB backend, with AI-powered report generation and production deployment configuration.
+RPrep AI is currently structured as a full-stack application with a React/Vite frontend and an Express/MongoDB backend, with AI-powered report generation and production deployment configuration.
 
 ---
 

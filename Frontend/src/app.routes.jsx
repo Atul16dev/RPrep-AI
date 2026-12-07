@@ -7,6 +7,7 @@ import Protected from "./features/auth/components/Protected";
 import Home from "./features/interview/pages/Home";
 import Interview from "./features/interview/pages/interview";
 import History from "./features/interview/pages/History";
+import NotFound from "./pages/NotFound";
 
 export const router = createBrowserRouter([
     {
@@ -36,5 +37,9 @@ export const router = createBrowserRouter([
     {
         path:"/interview/:id",
         element: <Protected> <Interview /></Protected>
+    },
+    {
+        path: "*",
+        element: <NotFound />
     }
 ])

@@ -1,19 +1,35 @@
 const { GoogleGenAI } = require("@google/genai")
 const z = require("zod");
 
-const ai = new GoogleGenAI({
-    apiKey: process.env.GOOGLE_GENAI_API_KEY
-})
+let cachedAiClient = null;
+let cachedApiKey = "";
+
+function getAiClient() {
+    const apiKey = process.env.GOOGLE_GENAI_API_KEY;
+    if (!apiKey) {
+        const configError = new Error("GOOGLE_GENAI_API_KEY is not configured");
+        configError.code = "GEMINI_REQUEST_FAILED";
+        throw configError;
+    }
+
+    if (!cachedAiClient || cachedApiKey !== apiKey) {
+        cachedAiClient = new GoogleGenAI({ apiKey });
+        cachedApiKey = apiKey;
+    }
+
+    return cachedAiClient;
+}
 
 const technicalDifficultyValues = ["easy", "medium", "hard"]
+const nonEmptyString = z.string().trim().min(1)
 
 function normalizeQuestion(question) {
     return question.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 }
 
 function questionSimilarity(first, second) {
-    const firstWords = new Set(normalizeQuestion(first).split(" "))
-    const secondWords = new Set(normalizeQuestion(second).split(" "))
+    const firstWords = new Set(normalizeQuestion(first).split(" ").filter(Boolean))
+    const secondWords = new Set(normalizeQuestion(second).split(" ").filter(Boolean))
     const intersection = [...firstWords].filter((word) => secondWords.has(word)).length
     const union = new Set([...firstWords, ...secondWords]).size
     return union === 0 ? 1 : intersection / union
@@ -32,40 +48,40 @@ function validateUniqueQuestions(questions, name) {
 }
 
 // Validate model output locally because the provider's response schema is not runtime validation.
-const interviweReportSchema = z.object({
+const interviewReportSchema = z.object({
 
-    candidateName: z.string(),
+    candidateName: nonEmptyString,
 
-    position: z.string(),
+    position: nonEmptyString,
 
     matchScore: z.number().min(0).max(100),
 
-    interviewerFeedback: z.string(),
+    interviewerFeedback: nonEmptyString,
 
     technicalQuestions: z.array(
         z.object({
-            question: z.string(),
-            topic: z.string(),
+            question: nonEmptyString,
+            topic: nonEmptyString,
             difficulty: z.enum(technicalDifficultyValues),
-            reason: z.string(),
-            intention: z.string(),
-            answer: z.string()
+            reason: nonEmptyString,
+            intention: nonEmptyString,
+            answer: nonEmptyString
         })
     ).min(5).max(10),
 
     behavioralQuestions: z.array(
         z.object({
-            question: z.string(),
-            category: z.string(),
-            reason: z.string(),
-            intention: z.string(),
-            answer: z.string()
+            question: nonEmptyString,
+            category: nonEmptyString,
+            reason: nonEmptyString,
+            intention: nonEmptyString,
+            answer: nonEmptyString
         })
     ).min(5).max(10),
 
     skillGaps: z.array(
         z.object({
-            skill: z.string(),
+            skill: nonEmptyString,
             severity: z.enum(["low", "medium", "high"])
         })
     ),
@@ -73,8 +89,8 @@ const interviweReportSchema = z.object({
     preparationPlan: z.array(
         z.object({
             day: z.number(),
-            focus: z.string(),
-            tasks: z.array(z.string())
+            focus: nonEmptyString,
+            tasks: z.array(nonEmptyString).min(1)
         })
     )
 
@@ -503,12 +519,12 @@ Before returning the response, verify that:
 - Return ONLY the JSON object.
 `;
 
-    let response
+    const ai = getAiClient()
     let lastError
 
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-            response = await ai.models.generateContent({
+            const response = await ai.models.generateContent({
                 model: "gemini-3.1-flash-lite",
                 contents: prompt,
                 config: {
@@ -516,7 +532,12 @@ Before returning the response, verify that:
                     responseJsonSchema: interviewReportJsonSchema
                 }
             })
-            break
+
+            const parsedResponse = JSON.parse(response.text)
+            const result = interviewReportSchema.parse(parsedResponse)
+            validateUniqueQuestions(result.technicalQuestions, "Technical questions")
+            validateUniqueQuestions(result.behavioralQuestions, "Behavioral questions")
+            return result
         } catch (error) {
             lastError = error
             if (attempt < 3) {
@@ -525,22 +546,13 @@ Before returning the response, verify that:
         }
     }
 
-    if (!response) {
-        const geminiError = new Error("Gemini request failed", { cause: lastError })
-        geminiError.code = "GEMINI_REQUEST_FAILED"
-        throw geminiError
-    }
-
-
-const parsedResponse = JSON.parse(response.text);
-
-const result = interviweReportSchema.parse(parsedResponse);
-validateUniqueQuestions(result.technicalQuestions, "Technical questions")
-validateUniqueQuestions(result.behavioralQuestions, "Behavioral questions")
-
-
-
-return result;
+    const geminiError = new Error("Gemini request failed", { cause: lastError })
+    geminiError.code = "GEMINI_REQUEST_FAILED"
+    throw geminiError
 }
 
-module.exports = { generateInterviewReport }
+module.exports = {
+    generateInterviewReport,
+    interviewReportSchema,
+    validateUniqueQuestions,
+}

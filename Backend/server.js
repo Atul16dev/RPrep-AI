@@ -1,16 +1,50 @@
 require("dotenv").config()
+const mongoose = require("mongoose")
 const app = require("./src/app")
 const connectToDB = require("./src/config/database")
 
+const requiredStartupEnvVars = ["MONGO_URI", "JWT_SECRET"]
 
+function validateStartupEnv() {
+    const missing = requiredStartupEnvVars.filter((name) => !process.env[name]?.trim())
+    if (missing.length > 0) {
+        console.error(`Missing required environment variable(s): ${missing.join(", ")}`)
+        process.exit(1)
+    }
+}
+
+let activeServer = null
+
+function registerShutdownHandlers() {
+    const shutdown = async (signal) => {
+        console.log(`${signal} received. Shutting down gracefully...`)
+        if (activeServer) {
+            await new Promise((resolve) => activeServer.close(resolve))
+        }
+        if (mongoose.connection.readyState !== 0) {
+            await mongoose.connection.close()
+        }
+        process.exit(0)
+    }
+
+    process.once("SIGINT", () => shutdown("SIGINT"))
+    process.once("SIGTERM", () => shutdown("SIGTERM"))
+}
 
 async function startServer() {
+    validateStartupEnv()
+    registerShutdownHandlers()
+
     while (true) {
         try {
             await connectToDB()
             const port = process.env.PORT || 3000
-            app.listen(port, () => {
+            activeServer = app.listen(port, () => {
                 console.log(`Server is running on port ${port}`)
+            })
+            activeServer.on("error", (err) => {
+                console.error("HTTP server error:", err.message)
+                process.exit(1)
             })
             return
         } catch {

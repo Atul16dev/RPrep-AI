@@ -27,11 +27,15 @@ export default function proxyApiRequest(req, res) {
         })
     }
 
+    if (!req.url || !req.url.startsWith("/api/")) {
+        return sendJson(res, 404, { message: "API route not found" })
+    }
+
     let target
 
     try {
-        target = new URL(req.url, backendApiUrl.endsWith("/") ? backendApiUrl : `${backendApiUrl}/`)
         const backend = new URL(backendApiUrl)
+        target = new URL(req.url, backendApiUrl.endsWith("/") ? backendApiUrl : `${backendApiUrl}/`)
 
         if (!["http:", "https:"].includes(backend.protocol) || target.origin !== backend.origin) {
             throw new Error("BACKEND_API_URL must be an HTTP or HTTPS origin")
@@ -39,10 +43,6 @@ export default function proxyApiRequest(req, res) {
     } catch (error) {
         console.error("Invalid BACKEND_API_URL:", error.message)
         return sendJson(res, 500, { message: "The API deployment configuration is invalid." })
-    }
-
-    if (!target.pathname.startsWith("/api/")) {
-        return sendJson(res, 404, { message: "API route not found" })
     }
 
     const headers = { ...req.headers }
@@ -66,6 +66,10 @@ export default function proxyApiRequest(req, res) {
         }
 
         upstreamResponse.pipe(res)
+    })
+
+    upstreamRequest.setTimeout(60_000, () => {
+        upstreamRequest.destroy(new Error("Upstream API request timed out"))
     })
 
     upstreamRequest.on("error", (error) => {

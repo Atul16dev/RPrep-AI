@@ -109,3 +109,21 @@ test("proxy rejects non-API paths", async () => {
         }
     }
 })
+
+test("proxy rejects protocol-relative paths cleanly with 404", async () => {
+    const previousBackendUrl = process.env.BACKEND_API_URL
+    process.env.BACKEND_API_URL = backendUrl
+
+    try {
+        const response = await fetch(`${frontendUrl}//evil.com/api/auth/get-me`)
+
+        assert.equal(response.status, 404)
+        assert.deepEqual(await response.json(), { message: "API route not found" })
+    } finally {
+        if (previousBackendUrl === undefined) {
+            delete process.env.BACKEND_API_URL
+        } else {
+            process.env.BACKEND_API_URL = previousBackendUrl
+        }
+    }
+})

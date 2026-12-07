@@ -1,5 +1,5 @@
-import { useContext,useEffect } from "react";
-import { AuthContext } from "../auth.context";
+import { useContext } from "react";
+import { AuthContext } from "../auth.context.definition";
 import {
   login,
   googleLogin,
@@ -9,209 +9,177 @@ import {
   forgotPassword,
   resetPassword,
   logout,
-  getMe,
   updateProfile,
 } from "../services/auth.api";
 
 export const useAuth = () => {
+  const context = useContext(AuthContext);
 
-    const context = useContext(AuthContext)
-    const { user, setUser, loading, setLoading } = context
+  if (!context) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
 
-    const handleForgotPassword = async ({ email }) => {
-        setLoading(true)
-        try {
-            const data = await forgotPassword({ email })
-            return { success: true, data }
-        } catch (error) {
-            return {
-                success: false,
-                message: error.response?.data?.message || "Unable to send password reset OTP",
-            }
-        } finally {
-            setLoading(false)
-        }
+  const { user, setUser, initializing, actionLoading, setActionLoading } = context;
+
+  const handleForgotPassword = async ({ email }) => {
+    setActionLoading(true);
+    try {
+      const data = await forgotPassword({ email });
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to send password reset OTP",
+      };
+    } finally {
+      setActionLoading(false);
     }
+  };
 
-    const handleUpdateProfile = async ({ displayName, profileImage }) => {
-  setLoading(true);
+  const handleUpdateProfile = async ({ displayName, profileImage }) => {
+    try {
+      const data = await updateProfile({ displayName, profileImage });
 
-  try {
-    const data = await updateProfile({ displayName, profileImage });
+      setUser((prev) => ({
+        ...prev,
+        ...data.user,
+      }));
 
-    setUser((prev) => ({
-      ...prev,
-      ...data.user,
-    }));
-
-    return { success: true, data };
-  } catch (error) {
-    return {
-      success: false,
-      message:
-        error.response?.data?.message ||
-        "Unable to update profile",
-    };
-  } finally {
-    setLoading(false);
-  }
-};
-
-    const handleResetPassword = async ({ email, otp, newPassword, confirmPassword }) => {
-        setLoading(true)
-        try {
-            const data = await resetPassword({ email, otp, newPassword, confirmPassword })
-            return { success: true, data }
-        } catch (error) {
-            return {
-                success: false,
-                message: error.response?.data?.message || "Unable to reset password",
-            }
-        } finally {
-            setLoading(false)
-        }
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to update profile",
+      };
     }
+  };
 
-    const handleLogin = async ({email, password}) => {
-        setLoading(true)
-        try {
-            const data = await login({email, password})
-            setUser(data.user)
-            return true
-        } catch {
-            return false
-        }
-        finally{
-            setLoading(false)
-        }
+  const handleResetPassword = async ({ email, otp, newPassword, confirmPassword }) => {
+    setActionLoading(true);
+    try {
+      const data = await resetPassword({ email, otp, newPassword, confirmPassword });
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to reset password",
+      };
+    } finally {
+      setActionLoading(false);
     }
+  };
 
-const handleRegister = async ({ username, email, password }) => {
-  setLoading(true);
-
-  try {
-    const data = await register({ username, email, password });
-    return {
-      success: true,
-      data,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      code: error.response?.data?.code,
-      message:
-        error.response?.data?.message ||
-        "Unable to start registration",
-    };
-  } finally {
-    setLoading(false);
-  }
-};
-
-const handleVerifyRegistrationOtp = async ({ email, otp }) => {
-  setLoading(true);
-
-  try {
-    const data = await verifyRegistrationOtp({ email, otp });
-
-    return {
-      success: true,
-      data,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      message:
-        error.response?.data?.message ||
-        "Invalid OTP",
-    };
-  } finally {
-    setLoading(false);
-  }
-};
-
-const handleResendRegistrationOtp = async ({ email }) => {
-  setLoading(true);
-
-  try {
-    const data = await resendRegistrationOtp({ email });
-
-    return {
-      success: true,
-      data,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      message:
-        error.response?.data?.message ||
-        "Unable to resend OTP",
-    };
-  } finally {
-    setLoading(false);
-  }
-};
-
-    const handleLogout = async() =>{
-        setLoading(true)
-        try {
-            await logout()
-            setUser(null)
-        } catch (error) {
-            console.error("Unable to log out", error)
-        }
-        finally{
-            setLoading(false)
-        }
+  const handleLogin = async ({ email, password }) => {
+    setActionLoading(true);
+    try {
+      const data = await login({ email, password });
+      setUser(data.user);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setActionLoading(false);
     }
+  };
 
-    useEffect(()=>{
+  const handleRegister = async ({ username, email, password }) => {
+    setActionLoading(true);
 
-        // Restore authentication state from the HttpOnly cookie, which browser JavaScript cannot read.
-        const getAndSetUser = async()=>{
-            
-            try {
-                const data = await getMe()
-                setUser(data.user)
-            } catch (error) {
-              if (error.response?.status !== 401) {
-                console.error("Unable to restore the current session", error)
-              }
-            }
-            finally{
-                setLoading(false)
-            }
-        }
+    try {
+      const data = await register({ username, email, password });
+      return {
+        success: true,
+        data,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        code: error.response?.data?.code,
+        message: error.response?.data?.message || "Unable to start registration",
+      };
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
-        getAndSetUser()
-    },[setLoading, setUser])
+  const handleVerifyRegistrationOtp = async ({ email, otp }) => {
+    setActionLoading(true);
 
-    const handleGoogleLogin = async (credential) => {
-  setLoading(true);
+    try {
+      const data = await verifyRegistrationOtp({ email, otp });
 
-  try {
-    // The backend verifies the provider-issued credential against the configured OAuth client.
-    const data = await googleLogin(credential);
-    setUser(data.user);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    setLoading(false);
-  }
+      return {
+        success: true,
+        data,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Invalid OTP",
+      };
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleResendRegistrationOtp = async ({ email }) => {
+    setActionLoading(true);
+
+    try {
+      const data = await resendRegistrationOtp({ email });
+
+      return {
+        success: true,
+        data,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to resend OTP",
+      };
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      console.error("Unable to log out", error);
+    } finally {
+      setUser(null);
+    }
+  };
+
+  const handleGoogleLogin = async (credential) => {
+    setActionLoading(true);
+
+    try {
+      // The backend verifies the provider-issued credential against the configured OAuth client.
+      const data = await googleLogin(credential);
+      setUser(data.user);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  return {
+    user,
+    initializing,
+    loading: initializing,
+    actionLoading,
+    handleRegister,
+    handleVerifyRegistrationOtp,
+    handleResendRegistrationOtp,
+    handleForgotPassword,
+    handleResetPassword,
+    handleLogin,
+    handleLogout,
+    handleGoogleLogin,
+    handleUpdateProfile,
+  };
 };
-
-    return {
-  user,
-  loading,
-  handleRegister,
-  handleVerifyRegistrationOtp,
-  handleResendRegistrationOtp,
-  handleForgotPassword,
-  handleResetPassword,
-  handleLogin,
-  handleLogout,
-  handleGoogleLogin,
-  handleUpdateProfile,
-};
-}

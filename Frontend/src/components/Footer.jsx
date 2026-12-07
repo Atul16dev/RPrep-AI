@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../features/auth/hooks/useAuth";
 
@@ -6,27 +6,25 @@ export default function Footer() {
   const navigate = useNavigate();
   const { user, handleLogout } = useAuth();
   const currentYear = new Date().getFullYear();
-  const [isSignOutOpen, setIsSignOutOpen] = React.useState(false);
-  const [isSigningOut, setIsSigningOut] = React.useState(false);
-  const signOutRef = React.useRef(null);
+  const [isSignOutOpen, setIsSignOutOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
-  React.useEffect(() => {
-    const handleOutsidePointer = (event) => {
-      if (signOutRef.current && !signOutRef.current.contains(event.target)) {
+  useEffect(() => {
+    if (!isSignOutOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !isSigningOut) {
         setIsSignOutOpen(false);
       }
     };
-
-    document.addEventListener("pointerdown", handleOutsidePointer);
-    return () => document.removeEventListener("pointerdown", handleOutsidePointer);
-  }, []);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSignOutOpen, isSigningOut]);
 
   const handleAuthAction = () => {
     if (!user) {
       navigate("/login");
       return;
     }
-
     setIsSignOutOpen(true);
   };
 
@@ -59,7 +57,7 @@ export default function Footer() {
             <img className="brand-logo-image" src="/logo.png" alt="RPrep AI logo" />
             <span className="logo-text">RPrep AI</span>
           </div>
-          <p className="footer-tagline">AI-powered interview preparation.</p>
+          <p className="footer-tagline">AI-powered interview preparation built for clarity.</p>
         </div>
 
         <div className="footer-links-group">
@@ -68,6 +66,7 @@ export default function Footer() {
             {navLinks.map((link, index) => (
               <li key={index}>
                 <button
+                  type="button"
                   className="footer-link"
                   onClick={() => handleScroll(link.href.substring(1))}
                 >
@@ -81,48 +80,18 @@ export default function Footer() {
         <div className="footer-links-group">
           <h4 className="footer-heading">Account</h4>
           <ul className="footer-links">
-            <li ref={signOutRef} className="footer-auth-action">
-              <button
-                className="footer-link"
-                onClick={handleAuthAction}
-              >
+            <li>
+              <button type="button" className="footer-link" onClick={handleAuthAction}>
                 {user ? "Sign Out" : "Login"}
               </button>
-              {isSignOutOpen && (
-                <div
-                  className="footer-signout-popover"
-                  role="dialog"
-                  aria-modal="false"
-                  aria-labelledby="footer-signout-title"
-                >
-                  <h2 id="footer-signout-title">Are you sure you want to sign out?</h2>
-                  <div className="signout-modal-actions">
-                    <button
-                      type="button"
-                      className="signout-cancel-button"
-                      onClick={() => setIsSignOutOpen(false)}
-                      disabled={isSigningOut}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="signout-confirm-button"
-                      onClick={handleSignOut}
-                      disabled={isSigningOut}
-                    >
-                      {isSigningOut ? "Signing Out..." : "Sign Out"}
-                    </button>
-                  </div>
-                </div>
-              )}
             </li>
             <li>
               <button
+                type="button"
                 className="footer-link"
-                onClick={() => navigate("/register")}
+                onClick={() => navigate(user ? "/dashboard" : "/register")}
               >
-                Get Started
+                {user ? "Workspace" : "Get Started"}
               </button>
             </li>
           </ul>
@@ -130,11 +99,48 @@ export default function Footer() {
       </div>
 
       <div className="footer-bottom">
-        <p className="footer-copyright">
-          &copy; {currentYear} RPrep AI. All rights reserved.
-        </p>
+        <p className="footer-copyright">&copy; {currentYear} RPrep AI. All rights reserved.</p>
         <p className="footer-attribution">Powered by Gemini</p>
       </div>
+
+      {isSignOutOpen && (
+        <div
+          className="signout-modal-overlay"
+          role="presentation"
+          onClick={() => {
+            if (!isSigningOut) setIsSignOutOpen(false);
+          }}
+        >
+          <div
+            className="signout-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="footer-signout-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="footer-signout-title">Sign out of RPrep AI?</h2>
+            <p>You can sign back in anytime to access your saved interview reports.</p>
+            <div className="signout-modal-actions">
+              <button
+                type="button"
+                className="signout-cancel-button"
+                onClick={() => setIsSignOutOpen(false)}
+                disabled={isSigningOut}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="signout-confirm-button"
+                onClick={handleSignOut}
+                disabled={isSigningOut}
+              >
+                {isSigningOut ? "Signing Out..." : "Sign Out"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </footer>
   );
 }

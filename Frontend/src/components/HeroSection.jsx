@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router";
-import { Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
 import { useAuth } from "../features/auth/hooks/useAuth";
 
 export default function HeroSection() {
@@ -23,12 +23,12 @@ export default function HeroSection() {
   };
 
   return (
-    <div className="hero-section" id="hero">
+    <section className="hero-section" id="hero">
       <div className="hero-container">
         <div className="hero-content">
           <div className="hero-kicker">
-            <Sparkles size={14} />
-            <span>AI POWERED INTERVIEW PREPARATION</span>
+            <Sparkles size={13} />
+            <span>AI-POWERED INTERVIEW PREPARATION</span>
           </div>
 
           <h1 className="hero-title">
@@ -38,40 +38,67 @@ export default function HeroSection() {
           </h1>
 
           <p className="hero-description">
-            Upload your resume, job description and self description to get a
-            personalized AI-powered interview report designed around your role
-            and experience.
+            Upload your resume PDF, job description, and self-introduction to get a
+            personalized interview preparation report with tailored questions, skill gap
+            analysis, and a structured study roadmap.
           </p>
 
           <div className="hero-buttons">
             <button
+              type="button"
               className="button primary-button"
               onClick={handleGenerateReport}
             >
-              Generate My Report
+              {user ? "Open Workspace" : "Generate My Report"}
+              <ArrowRight size={16} />
             </button>
 
             <button
+              type="button"
               className="button secondary-button"
               onClick={handleSeeHowItWorks}
             >
               See How It Works
             </button>
           </div>
+
+          <ul className="hero-highlights" aria-label="Core capabilities">
+            <li>
+              <CheckCircle2 size={15} />
+              PDF Resume Analysis
+            </li>
+            <li>
+              <CheckCircle2 size={15} />
+              Role-Tailored Questions
+            </li>
+            <li>
+              <CheckCircle2 size={15} />
+              PDF Export & History
+            </li>
+          </ul>
         </div>
 
         <div className="hero-report-preview">
-          <div className="hero-report-label">
-            <h2>Your AI Interview Report</h2>
-            <p>See what your personalized report looks like.</p>
+          <div className="preview-window">
+            <div className="preview-window-bar" aria-hidden="true">
+              <div className="preview-dots">
+                <span />
+                <span />
+                <span />
+              </div>
+              <span className="preview-url">rprep-ai / report-preview</span>
+            </div>
+            <picture>
+              <source srcSet="/assets/ai-interview-report-preview.webp" type="image/webp" />
+              <img
+                src="/assets/ai-interview-report-preview.png"
+                alt="AI interview report preview showing match score, interviewer feedback, and preparation sections"
+                decoding="async"
+              />
+            </picture>
           </div>
-
-          <img
-            src="/assets/ai-interview-report-preview.png"
-            alt="AI interview report preview"
-          />
         </div>
       </div>
-    </div>
+    </section>
   );
 }

@@ -170,6 +170,10 @@ const interviewReportSchema = new mongoose.Schema(
             required: true,
             trim: true
         },
+        completedTasks: {
+            type: [String],
+            default: []
+        },
         user:{
             type: mongoose.Schema.Types.ObjectId,
             ref:"users",
@@ -182,16 +186,43 @@ const interviewReportSchema = new mongoose.Schema(
     }
 );
 
+const historyRetentionSeconds = historyRetentionDays * 24 * 60 * 60;
+
 interviewReportSchema.index({ user: 1, createdAt: -1 });
 // MongoDB's TTL monitor removes reports after the configured retention interval.
 interviewReportSchema.index(
     { createdAt: 1 },
-    { expireAfterSeconds: historyRetentionDays * 24 * 60 * 60 }
+    { expireAfterSeconds: historyRetentionSeconds }
 );
-
 
 const interviewReportModel =
     mongoose.model("InterviewReport", interviewReportSchema);
 
+/**
+ * Synchronize the createdAt TTL index when HISTORY_RETENTION_DAYS changes on an existing DB.
+ */
+async function ensureRetentionTtlIndex() {
+    try {
+        const db = mongoose.connection.db;
+        if (!db) return;
+        const collectionName = interviewReportModel.collection.name;
+        const indexes = await db.collection(collectionName).indexes().catch(() => []);
+        const ttlIndex = indexes.find((idx) => idx.key && idx.key.createdAt === 1 && idx.expireAfterSeconds !== undefined);
+
+        if (ttlIndex && ttlIndex.expireAfterSeconds !== historyRetentionSeconds) {
+            await db.command({
+                collMod: collectionName,
+                index: {
+                    name: ttlIndex.name,
+                    expireAfterSeconds: historyRetentionSeconds
+                }
+            });
+            console.log(`Updated report TTL index retention to ${historyRetentionDays} days`);
+        }
+    } catch (error) {
+        console.warn("Unable to verify/update report TTL index:", error.message);
+    }
+}
 
 module.exports = interviewReportModel;
+module.exports.ensureRetentionTtlIndex = ensureRetentionTtlIndex;

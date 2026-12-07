@@ -1,20 +1,13 @@
-import axios from "axios"
+import { api } from "../../../services/apiClient";
 
-// In production, an empty base URL keeps /api requests on the frontend origin.
-const apiBaseURL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:3000" : "")
+export async function register({ username, email, password }) {
+  const response = await api.post("/api/auth/register", {
+    username,
+    email,
+    password,
+  });
 
-const api = axios.create({
-    baseURL: apiBaseURL,
-    // Include the HttpOnly session cookie in browser requests.
-    withCredentials: true
-})
-
-export async function register({username, email, password}){
-    const response = await api.post('/api/auth/register',{
-        username, email, password
-    })
-
-    return response.data
+  return response.data;
 }
 
 export async function verifyRegistrationOtp({ email, otp }) {
@@ -26,24 +19,25 @@ export async function verifyRegistrationOtp({ email, otp }) {
   return response.data;
 }
 
-export async function login({ email, password}){
-    const response = await api.post('/api/auth/login',{
-        email, password
-    })
+export async function login({ email, password }) {
+  const response = await api.post("/api/auth/login", {
+    email,
+    password,
+  });
 
-    return response.data
+  return response.data;
 }
 
-export async function logout(){
-    const response = await api.get('/api/auth/logout')
+export async function logout() {
+  const response = await api.get("/api/auth/logout");
 
-    return response.data
+  return response.data;
 }
 
 export async function updateProfile({ displayName, profileImage }) {
   const formData = new FormData();
   formData.append("displayName", displayName);
-  
+
   if (profileImage) {
     formData.append("profileImage", profileImage);
   }
@@ -53,20 +47,19 @@ export async function updateProfile({ displayName, profileImage }) {
   return response.data;
 }
 
-export async function getMe(){
-    const response = await api.get('/api/auth/get-me')
+export async function getMe() {
+  const response = await api.get("/api/auth/get-me");
 
-    return response.data
+  return response.data;
 }
 
 export async function resendRegistrationOtp({ email }) {
-    const response = await api.post("/api/auth/resend-registration-otp", {
-        email,
-    });
+  const response = await api.post("/api/auth/resend-registration-otp", {
+    email,
+  });
 
-    return response.data;
+  return response.data;
 }
-
 
 export async function forgotPassword({ email }) {
   const response = await api.post("/api/auth/forgot-password", {
@@ -88,7 +81,6 @@ export async function resetPassword({
     newPassword,
     confirmPassword,
   });
-  
 
   return response.data;
 }

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../features/auth/hooks/useAuth";
-import { History } from "lucide-react";
+import { ChevronDown, History, LayoutDashboard, LogOut, User } from "lucide-react";
+import "./profile-menu.scss";
 
 export default function ProfileMenu({ mobile = false, onAction }) {
   const { user, handleLogout } = useAuth();
@@ -10,24 +11,32 @@ export default function ProfileMenu({ mobile = false, onAction }) {
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const profileMenuRef = useRef(null);
-  const signOutModalRef = useRef(null);
   const displayName = user?.displayName || user?.username || "User";
   const avatarText = displayName.trim().charAt(0).toUpperCase();
 
   useEffect(() => {
     const handleOutsidePointer = (event) => {
-      if (signOutModalRef.current && !signOutModalRef.current.contains(event.target)) {
-        setIsSignOutModalOpen(false);
-      }
-
       if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
         setIsProfileOpen(false);
       }
     };
 
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsProfileOpen(false);
+        if (!isSigningOut) {
+          setIsSignOutModalOpen(false);
+        }
+      }
+    };
+
     document.addEventListener("pointerdown", handleOutsidePointer);
-    return () => document.removeEventListener("pointerdown", handleOutsidePointer);
-  }, []);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isSigningOut]);
 
   if (!user) return null;
 
@@ -59,6 +68,11 @@ export default function ProfileMenu({ mobile = false, onAction }) {
           {user.photoURL ? <img src={user.photoURL} alt={displayName} /> : avatarText}
         </div>
         <span>{displayName}</span>
+        <ChevronDown
+          size={15}
+          className={`profile-trigger-chevron ${isProfileOpen ? "open" : ""}`}
+          aria-hidden="true"
+        />
       </button>
 
       {isProfileOpen && (
@@ -72,28 +86,89 @@ export default function ProfileMenu({ mobile = false, onAction }) {
               <span className="profile-dropdown-email">{user.email || ""}</span>
             </div>
           </div>
-          <button type="button" className="profile-dropdown-action" onClick={() => { closeProfile(); navigate("/profile"); }}>
-            Update Profile
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-dropdown-action"
+            onClick={() => {
+              closeProfile();
+              navigate("/dashboard");
+            }}
+          >
+            <LayoutDashboard size={15} />
+            Create Report
           </button>
-          <button type="button" className="profile-dropdown-action" onClick={() => { closeProfile(); navigate("/history"); }}>
-            <History size={16} />
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-dropdown-action"
+            onClick={() => {
+              closeProfile();
+              navigate("/history");
+            }}
+          >
+            <History size={15} />
             Report History
           </button>
-          <button type="button" className="profile-dropdown-action profile-signout-action" onClick={() => { setIsProfileOpen(false); setIsSignOutModalOpen(true); }}>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-dropdown-action"
+            onClick={() => {
+              closeProfile();
+              navigate("/profile");
+            }}
+          >
+            <User size={15} />
+            Account Profile
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-dropdown-action profile-signout-action"
+            onClick={() => {
+              setIsProfileOpen(false);
+              setIsSignOutModalOpen(true);
+            }}
+          >
+            <LogOut size={15} />
             Sign Out
           </button>
         </div>
       )}
 
       {isSignOutModalOpen && (
-        <div ref={signOutModalRef} className="signout-modal-backdrop" role="presentation">
-          <div className="signout-modal" role="dialog" aria-modal="true" aria-labelledby="signout-modal-title">
-            <h2 id="signout-modal-title">Are you sure you want to sign out?</h2>
+        <div
+          className="signout-modal-overlay"
+          role="presentation"
+          onClick={() => {
+            if (!isSigningOut) setIsSignOutModalOpen(false);
+          }}
+        >
+          <div
+            className="signout-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="signout-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="signout-modal-title">Sign out of RPrep AI?</h2>
+            <p>You can sign back in anytime to access your saved interview reports.</p>
             <div className="signout-modal-actions">
-              <button type="button" className="signout-cancel-button" onClick={() => setIsSignOutModalOpen(false)} disabled={isSigningOut}>
+              <button
+                type="button"
+                className="signout-cancel-button"
+                onClick={() => setIsSignOutModalOpen(false)}
+                disabled={isSigningOut}
+              >
                 Cancel
               </button>
-              <button type="button" className="signout-confirm-button" onClick={handleSignOut} disabled={isSigningOut}>
+              <button
+                type="button"
+                className="signout-confirm-button"
+                onClick={handleSignOut}
+                disabled={isSigningOut}
+              >
                 {isSigningOut ? "Signing Out..." : "Sign Out"}
               </button>
             </div>

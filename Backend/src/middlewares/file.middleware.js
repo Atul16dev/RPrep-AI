@@ -6,6 +6,15 @@ const upload = multer({
     // Enforce upload limits before the application parses or uploads the files.
     limits: {
         fileSize: 3*1024*1024
+    },
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype !== "application/pdf") {
+            const error = new Error("Only PDF resumes are supported")
+            error.status = 400
+            return cb(error, false)
+        }
+
+        cb(null, true)
     }
 })
 

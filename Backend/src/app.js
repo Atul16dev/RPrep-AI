@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 
 const cookieParser = require("cookie-parser")
@@ -6,7 +7,46 @@ const cors = require("cors")
 
 const app = express();
 
-app.use(express.json())
+app.disable("x-powered-by")
+
+if (process.env.NODE_ENV === "production") {
+    app.set("trust proxy", 1)
+}
+
+app.use((req, res, next) => {
+    const incomingId = req.headers["x-request-id"]
+    const requestId = typeof incomingId === "string" && incomingId.trim()
+        ? incomingId.trim().slice(0, 64)
+        : crypto.randomUUID()
+
+    req.requestId = requestId
+    res.setHeader("X-Request-Id", requestId)
+
+    const startedAt = process.hrtime.bigint()
+    res.on("finish", () => {
+        if (process.env.NODE_ENV === "test") return
+        const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+        console.log(JSON.stringify({
+            level: "info",
+            requestId,
+            method: req.method,
+            path: req.originalUrl,
+            status: res.statusCode,
+            durationMs: Number(durationMs.toFixed(1))
+        }))
+    })
+
+    res.setHeader("X-Content-Type-Options", "nosniff")
+    res.setHeader("X-Frame-Options", "DENY")
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if (process.env.NODE_ENV === "production" && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
+        res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    }
+    next()
+})
+
+app.use(express.json({ limit: "100kb" }))
 app.use(cookieParser())
 const configuredOrigins = process.env.CORS_ORIGIN
     ?.split(",")
@@ -53,7 +93,8 @@ app.use((error, req, res, next) => {
     }
 
     const status = error.statusCode || error.status
-        || (error.code === "LIMIT_FILE_SIZE" ? 413 : 500)
+        || (error.code === "LIMIT_FILE_SIZE" ? 413 : 0)
+        || (error.code === "LIMIT_UNEXPECTED_FILE" ? 400 : 500)
     const message = status >= 500 ? "Internal server error" : error.message
 
     if (status >= 500) {

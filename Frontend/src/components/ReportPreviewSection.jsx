@@ -6,35 +6,36 @@ export default function ReportPreviewSection() {
     {
       icon: FileText,
       title: "Resume Analysis",
-      description: "Your experience, skills & achievements evaluated"
+      description: "Experience, projects & skills evaluated",
     },
     {
       icon: Target,
       title: "Job Match",
-      description: "Key skills & requirements identified"
+      description: "Key competencies & gaps mapped",
     },
     {
       icon: TrendingUp,
       title: "Interview Report",
-      description: "Personalized preparation insights & recommendations"
-    }
+      description: "Actionable Q&A & phased roadmap",
+    },
   ];
 
-const reportStats = [
-  { label: "Match Score", description: "Profile & Job" },
-  { label: "Technical Questions", description: "AI-Generated" },
-  { label: "Behavioral Questions", description: "AI-Generated" },
-  { label: "Skill Gaps", description: "Identified" },
-  { label: "Interviewer Feedback", description: "AI-Generated" },
-  { label: "Preparation Plan", description: "Personalized" }
-];
+  const reportStats = [
+    { label: "Match Score", description: "0–100 Fit Benchmark" },
+    { label: "Technical Questions", description: "Easy / Medium / Hard" },
+    { label: "Behavioral Questions", description: "STAR-Ready Prompts" },
+    { label: "Skill Gaps", description: "Severity Ranked" },
+    { label: "Interviewer Feedback", description: "Strengths & Risks" },
+    { label: "Preparation Plan", description: "Trackable Tasks" },
+  ];
 
   return (
-    <div className="report-preview-section" id="report-preview">
-      <div className="report-preview-container">
-        <h2 className="report-preview-title">Your Personalized Interview Report</h2>
-        <p className="report-preview-subtitle">
-          Get actionable insights to know where you stand and how you can improve.
+    <section className="report-preview-section" id="report-preview">
+      <div className="section-container">
+        <span className="section-eyebrow">REPORT ARCHITECTURE</span>
+        <h2 className="section-title">Your Personalized Interview Report</h2>
+        <p className="section-subtitle">
+          Every report organizes complex evaluation insights into scannable, actionable sections.
         </p>
 
         <div className="report-flow">
@@ -43,15 +44,15 @@ const reportStats = [
             return (
               <div key={index} className="report-flow-item">
                 <div className="report-step-card">
-                  <div className="report-step-icon">
-                    <IconComponent size={32} />
+                  <div className="card-icon">
+                    <IconComponent size={22} />
                   </div>
-                  <h3 className="report-step-title">{step.title}</h3>
-                  <p className="report-step-description">{step.description}</p>
+                  <h3 className="card-title">{step.title}</h3>
+                  <p className="card-description">{step.description}</p>
                 </div>
                 {index < reportSteps.length - 1 && (
-                  <div className="flow-arrow">
-                    <ChevronRight size={24} />
+                  <div className="flow-arrow" aria-hidden="true">
+                    <ChevronRight size={20} />
                   </div>
                 )}
               </div>
@@ -61,13 +62,13 @@ const reportStats = [
 
         <div className="report-stats-grid">
           {reportStats.map((stat, index) => (
-  <div key={index} className="report-stat-box">
-    <div className="report-stat-number">{stat.label}</div>
-    <div className="report-stat-label">{stat.description}</div>
-  </div>
-))}
+            <div key={index} className="report-stat-box">
+              <div className="report-stat-number">{stat.label}</div>
+              <div className="report-stat-label">{stat.description}</div>
+            </div>
+          ))}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

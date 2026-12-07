@@ -3,9 +3,9 @@ import { useAuth } from "../hooks/useAuth";
 import LoadingScreen from "../../../components/LoadingScreen";
 
 const Protected = ({children}) => {
-  const {loading, user} = useAuth();
+  const {initializing, user} = useAuth();
 
-  if(loading){
+  if(initializing){
     return <LoadingScreen />
   }
 

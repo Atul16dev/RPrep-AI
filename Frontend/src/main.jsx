@@ -4,10 +4,18 @@ import App from './App.jsx'
 import "./style.scss";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-  <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+const rootApp = googleClientId ? (
+  <GoogleOAuthProvider clientId={googleClientId}>
     <App />
   </GoogleOAuthProvider>
-</StrictMode>,
+) : (
+  <App />
+);
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    {rootApp}
+  </StrictMode>,
 )

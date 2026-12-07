@@ -1,10 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
 import "../auth.form.scss";
 import { useNavigate, Link } from "react-router";
+import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
-import { useState } from "react";
 import LoadingScreen from "../../../components/LoadingScreen";
 import { GoogleLogin } from "@react-oauth/google";
+import { evaluatePasswordRules } from "../../interview/utils/reportUtils";
+
+const hasGoogleAuth = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 const Register = () => {
   const navigate = useNavigate();
@@ -12,10 +15,13 @@ const Register = () => {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   const {
-    loading,
+    initializing,
+    actionLoading,
     handleRegister,
     handleVerifyRegistrationOtp,
     handleResendRegistrationOtp,
@@ -27,10 +33,13 @@ const Register = () => {
 
   const handleResendOtp = async () => {
     setError("");
+    setSuccessMessage("");
 
     const result = await handleResendRegistrationOtp({ email });
 
-    if (!result.success) {
+    if (result.success) {
+      setSuccessMessage("A new OTP has been sent to your email.");
+    } else {
       setError(result.message);
     }
   };
@@ -38,6 +47,7 @@ const Register = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setSuccessMessage("");
 
     if (otpMode) {
       const result = await handleVerifyRegistrationOtp({
@@ -55,28 +65,34 @@ const Register = () => {
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{8,}$/;
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{8,128}$/;
 
-    if (!emailRegex.test(email)) {
+    if (username.trim().length < 2 || username.trim().length > 50) {
+      setError("Name must be between 2 and 50 characters.");
+      return;
+    }
+
+    if (!emailRegex.test(email.trim())) {
       setError("Please enter a valid email address.");
       return;
     }
 
     if (!passwordRegex.test(password)) {
       setError(
-        "Password must be at least 8 characters and contain one uppercase and one lowercase letter.",
+        "Password must be 8-128 characters and contain one uppercase and one lowercase letter."
       );
       return;
     }
 
     const result = await handleRegister({
-      username,
-      email,
+      username: username.trim(),
+      email: email.trim(),
       password,
     });
 
     if (result.success) {
       setOtpMode(true);
+      setSuccessMessage("Verification OTP sent to your email.");
     } else if (result.code === "OTP_ALREADY_SENT") {
       setOtpMode(true);
       setError("OTP was already sent. Enter it below or resend a new OTP.");
@@ -85,18 +101,28 @@ const Register = () => {
     }
   };
 
-  if (loading) {
-    return <LoadingScreen message="Creating your account" />;
+  if (initializing || actionLoading) {
+    return (
+      <LoadingScreen
+        message={initializing ? "Checking your session" : "Creating your account"}
+      />
+    );
   }
 
   return (
     <main className="auth-page">
-      <div className="auth-brand" onClick={() => navigate("/")} role="button" tabIndex={0} onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          navigate("/");
-        }
-      }}>
+      <div
+        className="auth-brand"
+        onClick={() => navigate("/")}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            navigate("/");
+          }
+        }}
+      >
         <img className="brand-logo-image" src="/logo.png" alt="RPrep AI logo" />
         <span className="logo-text">RPrep AI</span>
       </div>
@@ -109,19 +135,20 @@ const Register = () => {
 
           <p>
             {otpMode
-              ? "Enter the OTP sent to your Gmail"
-              : "Create your account to get started"}
+              ? "Enter the 6-digit OTP sent to your email"
+              : "Start preparing smarter with tailored AI reports"}
           </p>
         </div>
 
         <form onSubmit={handleSubmit}>
-
           {!otpMode ? (
             <div className="input-group">
-              <label htmlFor="username">Name</label>
+              <label htmlFor="username">Full Name</label>
               <input
+                value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 type="text"
+                autoComplete="name"
                 className="input"
                 id="username"
                 name="username"
@@ -129,27 +156,51 @@ const Register = () => {
                 required
               />
 
-              <label htmlFor="email">Gmail</label>
+              <label htmlFor="email">Email</label>
               <input
+                value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 type="email"
+                autoComplete="email"
                 className="input"
                 id="email"
                 name="email"
-                placeholder="name@gmail.com"
+                placeholder="name@example.com"
                 required
               />
 
               <label htmlFor="password">Password</label>
-              <input
-                onChange={(e) => setPassword(e.target.value)}
-                type="password"
-                className="input"
-                id="password"
-                name="password"
-                placeholder="Create a strong password"
-                required
-              />
+              <div className="password-field">
+                <input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  className="input"
+                  id="password"
+                  name="password"
+                  placeholder="Create a strong password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              {password.length > 0 && (() => {
+                const rules = evaluatePasswordRules(password);
+                return (
+                  <ul className="password-rules" aria-live="polite">
+                    <li className={rules.minLength ? "met" : ""}>8–128 characters</li>
+                    <li className={rules.hasUppercase ? "met" : ""}>One uppercase letter</li>
+                    <li className={rules.hasLowercase ? "met" : ""}>One lowercase letter</li>
+                  </ul>
+                );
+              })()}
             </div>
           ) : (
             <div className="input-group">
@@ -159,6 +210,7 @@ const Register = () => {
 
               <label htmlFor="otp">Enter OTP</label>
               <input
+                value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 type="text"
                 inputMode="numeric"
@@ -170,14 +222,34 @@ const Register = () => {
                 required
               />
 
-              <button
-                type="button"
-                className="resend-otp-button"
-                onClick={handleResendOtp}
-              >
-                Resend OTP
-              </button>
+              <div className="otp-actions-row">
+                <button
+                  type="button"
+                  className="resend-otp-button"
+                  onClick={() => {
+                    setOtpMode(false);
+                    setOtp("");
+                    setError("");
+                    setSuccessMessage("");
+                  }}
+                >
+                  Change Email
+                </button>
+                <button
+                  type="button"
+                  className="resend-otp-button"
+                  onClick={handleResendOtp}
+                >
+                  Resend OTP
+                </button>
+              </div>
             </div>
+          )}
+
+          {successMessage && (
+            <p className="form-success" role="status">
+              {successMessage}
+            </p>
           )}
 
           {error && (
@@ -186,45 +258,46 @@ const Register = () => {
             </p>
           )}
 
-          <button className="button primary-button">
-            {otpMode ? "Verify OTP" : "Register"}
+          <button className="button primary-button" type="submit">
+            {otpMode ? "Verify OTP" : "Create Account"}
           </button>
         </form>
 
-        {!otpMode && (
-  <div className="google-auth-section">
-    <div className="auth-divider" aria-hidden="true">
-      <span>or</span>
-    </div>
+        {!otpMode && hasGoogleAuth && (
+          <div className="google-auth-section">
+            <div className="auth-divider" aria-hidden="true">
+              <span>or</span>
+            </div>
 
-    <div className="google-login">
-      <GoogleLogin
-        text="continue_with"
-        theme="filled_black"
-        shape="rectangular"
-        size="large"
-        width="100%"
-        onSuccess={async (response) => {
-          setError("");
+            <div className="google-login">
+              <GoogleLogin
+                text="continue_with"
+                theme="filled_black"
+                shape="rectangular"
+                size="large"
+                width="100%"
+                onSuccess={async (response) => {
+                  setError("");
+                  setSuccessMessage("");
 
-          const success = await handleGoogleLogin(response.credential);
+                  const success = await handleGoogleLogin(response.credential);
 
-          if (success) {
-            navigate("/");
-          } else {
-            setError("Google registration failed. Please try again.");
-          }
-        }}
-        onError={() => {
-          setError("Google registration failed. Please try again.");
-        }}
-      />
-    </div>
-  </div>
-)}
+                  if (success) {
+                    navigate("/dashboard");
+                  } else {
+                    setError("Google registration failed. Please try again.");
+                  }
+                }}
+                onError={() => {
+                  setError("Google registration failed. Please try again.");
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         <p className="navigate">
-          Already have an account? <Link to={"/login"}>Login</Link>{" "}
+          Already have an account? <Link to={"/login"}>Sign In</Link>
         </p>
       </div>
     </main>

@@ -3,31 +3,48 @@ const {Router} = require('express')
 const authController = require("../controllers/auth.controller")
 const authMiddleweare = require("../middlewares/auth.middleware")
 const { profileImageUpload } = require("../middlewares/file.middleware")
+const { createRateLimiter } = require("../middlewares/rateLimit.middleware")
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: "Too many authentication requests. Please try again later.",
+})
+
+const otpLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: "Too many OTP requests. Please wait a few minutes and try again.",
+})
 
 const authRouter = Router();
 
-authRouter.post("/register",authController.registerUserController)
+authRouter.post("/register", otpLimiter, authController.registerUserController)
 
 authRouter.post(
   "/verify-registration-otp",
+  authLimiter,
   authController.verifyRegistrationOtpController
 );
 
 authRouter.post(
   "/resend-registration-otp",
+  otpLimiter,
   authController.resendRegistrationOtpController
 );
 
-authRouter.post("/login", authController.loginUserController)
+authRouter.post("/login", authLimiter, authController.loginUserController)
 
 
 authRouter.post(
   "/forgot-password",
+  otpLimiter,
   authController.forgotPasswordController
 );
 
 authRouter.post(
   "/reset-password",
+  authLimiter,
   authController.resetPasswordController
 );
 
@@ -37,6 +54,7 @@ authRouter.get("/get-me", authMiddleweare.authUser,authController.getMeControlle
 
 authRouter.post(
   "/google",
+  authLimiter,
   authController.googleLoginController
 );
 

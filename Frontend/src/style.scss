@@ -1,8 +1,11 @@
+@use "./styles/tokens";
 @use "./style/button.scss";
 
-* {
-  margin: 0%;
-  padding: 0%;
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
 }
 
@@ -13,35 +16,30 @@ body,
   max-width: 100%;
   min-height: 100%;
   overflow-x: clip;
-  scroll-padding-top: 88px;
+  scroll-padding-top: 84px;
   overscroll-behavior-x: contain;
-
-  background-color: #050c15;
-  background: linear-gradient(
-    180deg,
-    #07101d 0%,
-    #07101d 50%,
-    #050c15 50%,
-    #050c15 100%
-  );
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    Oxygen,
-    Ubuntu,
-    Cantarell,
-    "Open Sans",
-    "Helvetica Neue",
-    sans-serif;
-  color: whitesmoke;
+  background-color: var(--bg-canvas);
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 html {
   overscroll-behavior-y: none;
-  scrollbar-color: #334155 #050c15;
+  scrollbar-color: #334155 var(--bg-canvas);
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -49,11 +47,26 @@ html {
 }
 
 ::-webkit-scrollbar-track {
-  background: #050c15;
+  background: var(--bg-canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid #050c15;
+  border: 2px solid var(--bg-canvas);
   border-radius: 999px;
   background: #334155;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
