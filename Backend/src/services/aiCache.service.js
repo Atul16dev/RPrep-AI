@@ -2,6 +2,8 @@ const crypto = require("crypto");
 const aiCacheModel = require("../models/aiCache.model");
 const reportJobModel = require("../models/reportJob.model");
 const { getRedisClient, isRedisReady } = require("../config/redis");
+const { getRuntimeLimits, getRuntimeLimitsSync } = require("./systemConfig.service");
+const { checkAndNotifyQuotaThreshold } = require("./quotaAlert.service");
 
 const configuredCacheDays = Number.parseInt(process.env.AI_CACHE_DAYS || "7", 10);
 const cacheDays =
@@ -11,19 +13,26 @@ const cacheDays =
 const CACHE_TTL_SECONDS = cacheDays * 24 * 60 * 60;
 
 function getDailyAiLimit() {
-  const parsed = Number.parseInt(process.env.DAILY_AI_REPORT_LIMIT || "15", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 15;
+  return getRuntimeLimitsSync().dailyAiReportLimit;
 }
 
 function normalizeText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
-function hashReportInputs({ resume, selfDescription, jobDescription }) {
+function hashReportInputs({
+  resume,
+  selfDescription,
+  jobDescription,
+  experienceLevel = "fresher",
+  focusMode = "full",
+}) {
   const canonical = JSON.stringify([
     normalizeText(resume),
     normalizeText(selfDescription),
     normalizeText(jobDescription),
+    String(experienceLevel || "fresher"),
+    String(focusMode || "full"),
   ]);
   return crypto.createHash("sha256").update(canonical).digest("hex");
 }
@@ -105,8 +114,11 @@ async function setCachedReport(inputHash, reportPayload) {
 }
 
 async function consumeDailyAiQuota(userId) {
-  const limit = getDailyAiLimit();
+  const limits = await getRuntimeLimits();
+  const limit = limits.dailyAiReportLimit;
   const todayKey = new Date().toISOString().slice(0, 10);
+
+  let usedCount = 0;
 
   if (isRedisReady()) {
     try {
@@ -116,31 +128,56 @@ async function consumeDailyAiQuota(userId) {
       if (count === 1) {
         await redis.expire(key, 86_400);
       }
-      return {
-        allowed: count <= limit,
-        used: count,
-        limit,
-      };
+      usedCount = count;
     } catch {
       // Fall back to MongoDB count below.
     }
   }
 
-  const startOfDay = new Date(`${todayKey}T00:00:00.000Z`);
-  const count = await reportJobModel.countDocuments({
-    user: userId,
-    createdAt: { $gte: startOfDay },
-    cacheHit: false,
-    status: { $in: ["generating_ai", "saving", "completed"] },
-  });
+  if (usedCount === 0) {
+    const startOfDay = new Date(`${todayKey}T00:00:00.000Z`);
+    const count = await reportJobModel.countDocuments({
+      user: userId,
+      createdAt: { $gte: startOfDay },
+      cacheHit: false,
+      status: { $in: ["generating_ai", "saving", "completed"] },
+    });
+    usedCount = count + 1;
+  }
 
-  // Note: the current job transitions into generating_ai right after this check.
-  const nextCount = count + 1;
+  if (limit > 0 && Math.round((usedCount / limit) * 100) >= (limits.alertThresholdPct || 90)) {
+    checkAndNotifyQuotaThreshold({
+      metricKey: `user_daily_ai_${userId}`,
+      resourceName: `Daily User AI Quota (User ${String(userId).slice(-6)})`,
+      usedValue: usedCount,
+      limitValue: limit,
+      usedLabel: `${usedCount} uncached reports today`,
+      limitLabel: `${limit} reports / day`,
+      recommendation: `Verify if this user is spamming reports in /admin or raise Daily AI Limit if intended.`,
+      limitsOverride: limits,
+    }).catch(() => {});
+  }
+
   return {
-    allowed: nextCount <= limit,
-    used: nextCount,
+    allowed: usedCount <= limit,
+    used: usedCount,
     limit,
   };
+}
+
+async function refundDailyAiQuota(userId) {
+  if (!userId || !isRedisReady()) return;
+  try {
+    const redis = getRedisClient();
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const key = `rprep:quota:${userId}:${todayKey}`;
+    const current = Number.parseInt((await redis.get(key)) || "0", 10);
+    if (current > 0) {
+      await redis.decr(key);
+    }
+  } catch {
+    // Best-effort quota rollback on failed generation.
+  }
 }
 
 module.exports = {
@@ -148,5 +185,6 @@ module.exports = {
   getCachedReport,
   setCachedReport,
   consumeDailyAiQuota,
+  refundDailyAiQuota,
   getDailyAiLimit,
 };

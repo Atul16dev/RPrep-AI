@@ -9,7 +9,10 @@ import {
   forgotPassword,
   resetPassword,
   logout,
+  logoutAllDevices,
+  deleteAccount,
   updateProfile,
+  getMe,
 } from "../services/auth.api";
 
 export const useAuth = () => {
@@ -36,9 +39,21 @@ export const useAuth = () => {
     }
   };
 
-  const handleUpdateProfile = async ({ displayName, profileImage }) => {
+  const handleUpdateProfile = async ({
+    displayName,
+    profileImage,
+    defaultSelfDescription,
+    preferredExperienceLevel,
+    clearSavedResume,
+  }) => {
     try {
-      const data = await updateProfile({ displayName, profileImage });
+      const data = await updateProfile({
+        displayName,
+        profileImage,
+        defaultSelfDescription,
+        preferredExperienceLevel,
+        clearSavedResume,
+      });
 
       setUser((prev) => ({
         ...prev,
@@ -51,6 +66,18 @@ export const useAuth = () => {
         success: false,
         message: error.response?.data?.message || "Unable to update profile",
       };
+    }
+  };
+
+  const refreshUser = async () => {
+    try {
+      const data = await getMe();
+      if (data?.user) {
+        setUser(data.user);
+      }
+      return data?.user || null;
+    } catch {
+      return null;
     }
   };
 
@@ -152,6 +179,38 @@ export const useAuth = () => {
     }
   };
 
+  const handleLogoutAll = async () => {
+    setActionLoading(true);
+    try {
+      const data = await logoutAllDevices();
+      setUser(null);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to sign out from all devices",
+      };
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async ({ confirmText, password }) => {
+    setActionLoading(true);
+    try {
+      const data = await deleteAccount({ confirmText, password });
+      setUser(null);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || "Unable to delete account",
+      };
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleGoogleLogin = async (credential) => {
     setActionLoading(true);
 
@@ -179,7 +238,10 @@ export const useAuth = () => {
     handleResetPassword,
     handleLogin,
     handleLogout,
+    handleLogoutAll,
+    handleDeleteAccount,
     handleGoogleLogin,
     handleUpdateProfile,
+    refreshUser,
   };
 };

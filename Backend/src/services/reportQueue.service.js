@@ -3,12 +3,14 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const reportJobModel = require("../models/reportJob.model");
 const interviewReportModel = require("../models/interviewReport.model");
+const userModel = require("../models/user.model");
 const { generateInterviewReport } = require("./ai.service");
 const {
   hashReportInputs,
   getCachedReport,
   setCachedReport,
   consumeDailyAiQuota,
+  refundDailyAiQuota,
 } = require("./aiCache.service");
 const {
   getRedisClient,
@@ -16,6 +18,7 @@ const {
   createRedisSubscriber,
   releaseRedisSubscriber,
 } = require("../config/redis");
+const { captureException } = require("../config/sentry");
 
 const standardFontDataUrl = pathToFileURL(
   path.join(__dirname, "../../node_modules/pdfjs-dist/standard_fonts/")
@@ -66,7 +69,7 @@ async function publishJobUpdate(jobId, payload) {
 
 async function updateJobStage(jobId, fields) {
   const updated = await reportJobModel
-    .findByIdAndUpdate(jobId, { $set: fields }, { new: true })
+    .findByIdAndUpdate(jobId, { $set: fields }, { returnDocument: "after" })
     .lean()
     .catch(() => null);
 
@@ -102,44 +105,85 @@ class InProcessConcurrencyQueue {
 
 const workerQueue = new InProcessConcurrencyQueue(MAX_CONCURRENT_JOBS);
 
-async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jobDescription }) {
+async function processReportJob({
+  jobId,
+  userId,
+  fileBuffer,
+  fileName,
+  savedResumeText,
+  selfDescription,
+  jobDescription,
+  experienceLevel = "fresher",
+  focusMode = "full",
+  saveProfile = false,
+}) {
   let pdfParser = null;
+  let quotaCharged = false;
 
   try {
-    await updateJobStage(jobId, {
-      status: "parsing_pdf",
-      progress: 20,
-      stageMessage: "Extracting text from your PDF resume...",
-    });
+    let extractedText = "";
 
-    const pdfParse = getPdfParse();
-    let resumeContent;
-    try {
-      pdfParser = new pdfParse.PDFParse({
-        data: Uint8Array.from(fileBuffer),
-        standardFontDataUrl,
+    if (savedResumeText && !fileBuffer) {
+      await updateJobStage(jobId, {
+        status: "parsing_pdf",
+        progress: 22,
+        stageMessage: "Loading your saved profile resume...",
       });
-      resumeContent = await pdfParser.getText();
-    } catch (pdfError) {
-      console.error("Async job PDF parsing failed:", pdfError.message);
-      const err = new Error(
-        "Unable to read the uploaded PDF. Please upload a valid, unencrypted PDF file."
-      );
-      err.userFacing = true;
-      throw err;
-    } finally {
-      if (pdfParser && typeof pdfParser.destroy === "function") {
-        await pdfParser.destroy().catch(() => {});
+      extractedText = String(savedResumeText).trim().slice(0, MAX_RESUME_TEXT_CHARS);
+    } else {
+      await updateJobStage(jobId, {
+        status: "parsing_pdf",
+        progress: 20,
+        stageMessage: "Extracting text from your PDF resume...",
+      });
+
+      const pdfParse = getPdfParse();
+      let resumeContent;
+      try {
+        pdfParser = new pdfParse.PDFParse({
+          data: Uint8Array.from(fileBuffer),
+          standardFontDataUrl,
+        });
+        resumeContent = await pdfParser.getText();
+      } catch (pdfError) {
+        console.error("Async job PDF parsing failed:", pdfError.message);
+        const err = new Error(
+          "Unable to read the uploaded PDF. Please upload a valid, unencrypted PDF file."
+        );
+        err.userFacing = true;
+        throw err;
+      } finally {
+        if (pdfParser && typeof pdfParser.destroy === "function") {
+          await pdfParser.destroy().catch(() => {});
+        }
       }
+
+      extractedText = (resumeContent?.text?.trim() || "").slice(0, MAX_RESUME_TEXT_CHARS);
     }
 
-    const extractedText = (resumeContent?.text?.trim() || "").slice(0, MAX_RESUME_TEXT_CHARS);
     if (!extractedText) {
       const err = new Error(
         "No readable text was found in your PDF resume. Please upload a text-based PDF rather than a scanned image."
       );
       err.userFacing = true;
       throw err;
+    }
+
+    if (saveProfile && typeof userModel.updateOne === "function") {
+      const profilePatch = {
+        defaultSelfDescription: selfDescription,
+        preferredExperienceLevel: experienceLevel,
+      };
+      if (fileBuffer) {
+        profilePatch.savedResumeText = extractedText;
+        profilePatch.savedResumeName = String(fileName || "Saved Resume.pdf").slice(0, 200);
+        profilePatch.savedResumeUpdatedAt = new Date();
+      }
+      await userModel
+        .updateOne({ _id: userId }, { $set: profilePatch })
+        .catch((err) => {
+          console.warn("Unable to save candidate profile defaults:", err?.message);
+        });
     }
 
     await updateJobStage(jobId, {
@@ -152,6 +196,8 @@ async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jo
       resume: extractedText,
       selfDescription,
       jobDescription,
+      experienceLevel,
+      focusMode,
     });
 
     let interviewReportByAi = await getCachedReport(inputHash);
@@ -167,19 +213,23 @@ async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jo
         err.code = "DAILY_QUOTA_EXCEEDED";
         throw err;
       }
+      quotaCharged = true;
 
       await updateJobStage(jobId, {
         status: "generating_ai",
         progress: 65,
-        stageMessage: "Analyzing skills and generating tailored interview questions...",
+        stageMessage: "Analyzing ATS fit, skill gaps, and tailored interview questions...",
       });
 
       interviewReportByAi = await generateInterviewReport({
         resume: extractedText,
         selfDescription,
         jobDescription,
+        experienceLevel,
+        focusMode,
       });
 
+      quotaCharged = false;
       await setCachedReport(inputHash, interviewReportByAi);
     }
 
@@ -195,6 +245,8 @@ async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jo
     const createdReport = await interviewReportModel.create({
       user: userId,
       jobDescription,
+      experienceLevel,
+      focusMode,
       ...interviewReportByAi,
     });
 
@@ -206,14 +258,23 @@ async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jo
       stageMessage: "Interview report ready!",
     });
   } catch (error) {
+    if (quotaCharged) {
+      await refundDailyAiQuota(userId);
+    }
+
     const cause = error.cause?.message || error.message;
     console.error("Async report job failed:", cause);
+    if (!error.userFacing) {
+      captureException(error, { jobId: String(jobId), code: error.code || "JOB_FAILED" });
+    }
 
     const safeMessage = error.userFacing
       ? error.message
-      : error.code === "GEMINI_REQUEST_FAILED"
-        ? "Gemini could not generate the report. Check your API key and network connection, then try again."
-        : "Report generation is temporarily unavailable. Check the database and uploaded PDF, then try again.";
+      : error.code === "GEMINI_OVERLOADED"
+        ? "Gemini AI is currently experiencing high demand across models. Please try again in a few seconds."
+        : error.code === "GEMINI_REQUEST_FAILED"
+          ? "Gemini could not generate the report. Check your API key and network connection, then try again."
+          : "Report generation is temporarily unavailable. Check the database and uploaded PDF, then try again.";
 
     await updateJobStage(jobId, {
       status: "failed",
@@ -225,7 +286,17 @@ async function processReportJob({ jobId, userId, fileBuffer, selfDescription, jo
   }
 }
 
-async function enqueueReportJob({ userId, fileBuffer, selfDescription, jobDescription }) {
+async function enqueueReportJob({
+  userId,
+  fileBuffer = null,
+  fileName = "",
+  savedResumeText = "",
+  selfDescription,
+  jobDescription,
+  experienceLevel = "fresher",
+  focusMode = "full",
+  saveProfile = false,
+}) {
   const job = await reportJobModel.create({
     user: userId,
     status: "queued",
@@ -240,8 +311,13 @@ async function enqueueReportJob({ userId, fileBuffer, selfDescription, jobDescri
       jobId,
       userId,
       fileBuffer,
+      fileName,
+      savedResumeText,
       selfDescription,
       jobDescription,
+      experienceLevel,
+      focusMode,
+      saveProfile,
     })
   );
 
@@ -250,31 +326,41 @@ async function enqueueReportJob({ userId, fileBuffer, selfDescription, jobDescri
 
 function subscribeToJobUpdates(jobId, onUpdate) {
   const channel = jobChannel(jobId);
+  let lastSignature = "";
 
+  const deliverUpdate = (payload) => {
+    if (!payload) return;
+    const signature = `${payload.status}|${payload.progress}|${payload.reportId || ""}`;
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    onUpdate(payload);
+  };
+
+  jobEvents.on(channel, deliverUpdate);
+
+  let sub = null;
   if (isRedisReady()) {
-    const sub = createRedisSubscriber();
+    sub = createRedisSubscriber();
     if (sub) {
       sub.subscribe(channel).catch(() => {});
       sub.on("message", (msgChannel, raw) => {
         if (msgChannel === channel) {
           try {
-            onUpdate(JSON.parse(raw));
+            deliverUpdate(JSON.parse(raw));
           } catch {
             // Ignore malformed pubsub message.
           }
         }
       });
-
-      return () => {
-        sub.unsubscribe(channel).catch(() => {});
-        releaseRedisSubscriber(sub).catch(() => {});
-      };
     }
   }
 
-  jobEvents.on(channel, onUpdate);
   return () => {
-    jobEvents.off(channel, onUpdate);
+    jobEvents.off(channel, deliverUpdate);
+    if (sub) {
+      sub.unsubscribe(channel).catch(() => {});
+      releaseRedisSubscriber(sub).catch(() => {});
+    }
   };
 }
 

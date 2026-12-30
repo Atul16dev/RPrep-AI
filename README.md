@@ -8,70 +8,54 @@ It consists of a React/Vite frontend and an Express/MongoDB backend, with suppor
 
 ## ✨ Features
 
-* 📄 Resume PDF upload and processing
-* 🧑‍💼 Self-description input
-* 💼 Job description input
-* 🤖 AI-powered interview-preparation report generation
-* 🔐 Authentication and authorization
-* 🔑 Google sign-in
-* 📧 Email verification
-* 🔄 Password reset through email
-* 🖼️ Profile photo uploads using Cloudinary
-* 🗃️ MongoDB-based data storage
-* 📊 Report history with search, deletion, task progress tracking, and configurable retention
-* 🔒 Production-oriented security configuration (rate limiting, security headers, strict CORS)
+* 📄 **Resume PDF Parsing & Reusable Saved Profile** — Upload PDF resumes (max 3 MB) parsed in memory or 1-click reuse saved profile bio & resume summary
+* 🎯 **Experience-Level & Round Focus Calibration** — Tailor interview depth (`Fresher`, `Early-Career`, `Senior`) and round focus (`Full Loop`, `DSA & Core CS`, `System Design`, `Behavioral`)
+* 🤖 **Async AI Report Generation with Live SSE Progress** — Non-blocking `202 Accepted` worker queue streaming real-time progress over SSE (`Redis Pub/Sub` + `EventEmitter`) with polling fallback
+* 🎙️ **Interactive AI Mock Interview Coach** — Sample answers hidden by default with `Practice Answer` vs `View Sample Answer` choices, Web Speech voice dictation, 4-dimension rubric evaluation, and follow-up probing questions
+* 📝 **ATS Resume Check & Bullet Rewrites** — Keyword match/missing matrix and side-by-side ATS bullet improvement suggestions with 1-click copy and PDF export
+* 📊 **Personal Readiness Analytics Dashboard** — Account-wide average match score, chronological score trend chart, preparation completion, mock practice scores, and recurring skill gaps
+* 🛡️ **Hardened Auth & Session Lifecycle** — Short-lived `15m` access JWTs + `7d` rotating `HttpOnly` refresh sessions with reuse detection, `Sign Out All Devices`, centralized Zod request validation, Google OAuth, OTP verification, and cascade `DELETE /api/auth/account`
+* ⚡ **Redis Acceleration with Graceful Fallback** — Atomic Redis fixed-window rate limiting, O(1) JWT revocation, SHA-256 AI response caching, and daily generation quota (falling back cleanly to MongoDB/memory locally)
+* 🐳 **Docker & Full Automated Testing** — Multi-container `docker-compose.yml` (`Frontend`, `Backend`, `MongoDB`, `Redis`), optional Sentry monitoring, Vitest + React Testing Library, Playwright E2E, Oxlint, and GitHub Actions CI
 
 ---
 
 ## 🏗️ Tech Stack
 
-| Layer            | Technology                   |
-| ---------------- | ---------------------------- |
-| Frontend         | React, Vite                  |
-| Backend          | Node.js, Express             |
-| Database         | MongoDB                      |
-| AI               | Google Gemini / Google GenAI |
-| Authentication   | JWT, Google OAuth            |
-| Email            | SMTP                         |
-| File Storage     | Cloudinary                   |
-| Frontend Tooling | Vite, Oxlint                 |
+| Layer             | Technology                                                |
+| ----------------- | --------------------------------------------------------- |
+| Frontend          | React 19, Vite 8, React Router, Sass Modules, Lucide      |
+| Backend           | Node.js 22, Express 5, Mongoose 9, Zod 4, Multer          |
+| Database & Cache  | MongoDB (Text & TTL Indexes), Redis (`ioredis`)           |
+| AI Engine         | Google Gemini (`gemini-3.5-flash-lite` + multi-model failover) |
+| Authentication    | Short-lived JWT + Rotating Refresh Cookies, Google OAuth  |
+| Email & Storage   | Nodemailer (SMTP), Cloudinary                             |
+| Quality & DevOps  | Docker Compose, GitHub Actions, Vitest, Playwright, Oxlint, Sentry |
 
 ---
 
-## 🔄 How It Works
+## 🔄 System Architecture
 
-```text
-                 ┌──────────────────┐
-                 │      User        │
-                 └────────┬─────────┘
-                          │
-                          ▼
-              ┌───────────────────────┐
-              │      Frontend         │
-              │    React + Vite       │
-              └───────────┬───────────┘
-                          │
-             Resume PDF + Self Description
-                    + Job Description
-                          │
-                          ▼
-              ┌───────────────────────┐
-              │      Backend API      │
-              │   Node.js + Express   │
-              └───────────┬───────────┘
-                          │
-              ┌───────────┴───────────┐
-              │                       │
-              ▼                       ▼
-       ┌──────────────┐       ┌───────────────┐
-       │   MongoDB    │       │ Google GenAI  │
-       │   Database   │       │ AI Processing │
-       └──────────────┘       └───────┬───────┘
-                                      │
-                                      ▼
-                           ┌──────────────────┐
-                           │ Interview Report │
-                           └──────────────────┘
+```mermaid
+flowchart LR
+  User["Candidate Browser\n(React 19 + SSE + Web Speech)"] -->|"Same-Origin /api Proxy\n(Vite Dev / Vercel / Nginx)"| API["Express 5 API\n(Zod Validation + Auth Middleware)"]
+
+  subgraph Security["Auth & Abuse Protection"]
+    API --> JWT["15m Access Cookie +\n7d Rotating Refresh Sessions"]
+    API --> RL["Distributed Fixed-Window\nRate Limiter"]
+  end
+
+  subgraph AsyncPipeline["Async AI Report & Mock Interview Pipeline"]
+    API -->|"202 jobId"| Queue["Worker Queue\n(PDF Parse + Hash Cache + Quota)"]
+    Queue -->|"Multi-Model Failover"| Gemini["Google Gemini API\n(3.5-flash-lite -> 3.5-flash)"]
+    Queue -->|"Pub/Sub Events"| SSE["Live SSE Progress Stream\n(/api/interview/jobs/:id/stream)"]
+  end
+
+  subgraph Persistence["Data, Cache & Observability"]
+    Queue --> Mongo[("MongoDB\nReports, Analytics, Text Index, TTL")]
+    Queue <--> Redis[("Redis / Upstash\nAI Cache, Quota, Rate Limit, Revocation")]
+    API -.->|"Optional DSN"| Sentry["Sentry Error Monitoring"]
+  end
 ```
 
 ---
@@ -81,24 +65,37 @@ It consists of a React/Vite frontend and an Express/MongoDB backend, with suppor
 ```text
 Rprep AI/
 ├── Backend/
-│   ├── ...
+│   ├── src/
+│   │   ├── config/          # MongoDB, Redis (ioredis), Cloudinary, optional Sentry
+│   │   ├── controllers/     # Auth, Reports, Job Stream, Analytics, Mock Practice
+│   │   ├── middlewares/     # authUser, Zod validateRequest, rateLimit, Multer
+│   │   ├── models/          # User, InterviewReport, ReportJob, AiCache, RefreshSession
+│   │   ├── services/        # Gemini failover, Async Queue, AI Cache/Quota, Email, Blacklist
+│   │   └── validators/      # Centralized Zod schemas
+│   ├── test/                # Node test runner integration & unit suite
+│   ├── Dockerfile
 │   ├── .env.example
 │   └── package.json
 │
 ├── Frontend/
-│   ├── ...
+│   ├── api/                 # Vercel serverless same-origin proxy + tests
+│   ├── e2e/                 # Playwright end-to-end Chromium specs
+│   ├── src/
+│   │   ├── components/      # AppHeader, ErrorBoundary, LoadingScreen, Landing sections
+│   │   ├── config/          # Optional frontend Sentry initialization
+│   │   └── features/        # Auth (Profile, Security, Danger Zone) & Interview Workspace
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   ├── playwright.config.js
+│   ├── vite.config.js
 │   ├── .env.example
 │   └── package.json
 │
-├── scripts/
-│   └── dev.js
-├── .github/workflows/ci.yml
-├── .gitignore
-├── package.json
-└── README.md
+├── scripts/dev.js           # Unified root dev runner
+├── .github/workflows/ci.yml # CI: Backend tests, Frontend Vitest, Oxlint, Vite build, Playwright E2E
+├── docker-compose.yml       # Full stack: Frontend + Backend + MongoDB + Redis
+└── package.json
 ```
-
-> The detailed implementation structure may evolve as the project grows.
 
 ---
 
@@ -137,9 +134,11 @@ npm run dev
 Once both servers are ready, all URLs (`http://localhost:5173`, `/dashboard`, `/history`, `/profile`, `/login`, `/register`, `http://localhost:3000/api`, and `http://localhost:3000/health`) are printed together in the terminal. Press `Ctrl+C` to stop both servers cleanly.
 
 Other root scripts:
-- `npm test` — Run Backend and Frontend tests
+- `npm test` — Run Backend tests + Frontend unit & Vitest component tests
+- `npm run test:e2e` — Run Playwright browser E2E suite
 - `npm run lint` — Run Frontend Oxlint checks
 - `npm run build` — Build Frontend production bundle
+- `npm run docker:up` — Build and start full Docker Compose stack (`http://localhost:8080`)
 
 ---
 
@@ -185,6 +184,8 @@ Then configure the required environment variables.
 | `REDIS_URL`              | Optional Redis connection URL for queue events, rate limit & cache |
 | `AI_CACHE_DAYS`          | AI report cache TTL in days (default 7)                            |
 | `DAILY_AI_REPORT_LIMIT`  | Max non-cached AI reports generated per user per day (default 15)  |
+| `GEMINI_MODEL`           | Primary Gemini model name (default `gemini-3.5-flash-lite`)        |
+| `SENTRY_DSN`             | Optional Sentry DSN for backend error monitoring                   |
 
 ### Run the Backend
 
@@ -242,10 +243,11 @@ Configure the frontend environment variables.
 
 ### Frontend Environment Variables
 
-| Variable                | Purpose                    |
-| ----------------------- | -------------------------- |
-| `VITE_GOOGLE_CLIENT_ID` | Google OAuth web client ID |
-| `VITE_API_URL`          | Backend API origin         |
+| Variable                | Purpose                                  |
+| ----------------------- | ---------------------------------------- |
+| `VITE_GOOGLE_CLIENT_ID` | Google OAuth web client ID               |
+| `VITE_API_URL`          | Backend API origin                       |
+| `VITE_SENTRY_DSN`       | Optional Sentry DSN for UI error tracking |
 
 `VITE_GOOGLE_CLIENT_ID` should use the same Google OAuth web client ID configured in the backend as `GOOGLE_CLIENT_ID`.
 
@@ -341,10 +343,22 @@ Keep local secrets inside `.env` files and use `.env.example` only for safe vari
 
 ## Frontend
 
-Unit tests:
+Unit & component tests (`node --test` + `Vitest`):
 
 ```bash
 npm test
+```
+
+Playwright E2E tests (after `npx playwright install chromium`):
+
+```bash
+npm run test:e2e
+```
+
+Docker Compose full-stack preview (`Frontend` on `:8080`, `Backend` on `:3000`, `MongoDB`, `Redis`):
+
+```bash
+docker compose up --build
 ```
 
 Lint:

@@ -34,10 +34,26 @@ export async function logout() {
   return response.data;
 }
 
-export async function updateProfile({ displayName, profileImage }) {
+export async function updateProfile({
+  displayName,
+  profileImage,
+  defaultSelfDescription,
+  preferredExperienceLevel,
+  clearSavedResume,
+}) {
   const formData = new FormData();
-  formData.append("displayName", displayName);
-
+  if (displayName !== undefined) {
+    formData.append("displayName", displayName);
+  }
+  if (defaultSelfDescription !== undefined) {
+    formData.append("defaultSelfDescription", defaultSelfDescription);
+  }
+  if (preferredExperienceLevel !== undefined) {
+    formData.append("preferredExperienceLevel", preferredExperienceLevel);
+  }
+  if (clearSavedResume) {
+    formData.append("clearSavedResume", "true");
+  }
   if (profileImage) {
     formData.append("profileImage", profileImage);
   }
@@ -90,5 +106,17 @@ export async function googleLogin(credential) {
     credential,
   });
 
+  return response.data;
+}
+
+export async function logoutAllDevices() {
+  const response = await api.post("/api/auth/logout-all");
+  return response.data;
+}
+
+export async function deleteAccount({ confirmText, password }) {
+  const response = await api.delete("/api/auth/account", {
+    data: { confirmText, password },
+  });
   return response.data;
 }

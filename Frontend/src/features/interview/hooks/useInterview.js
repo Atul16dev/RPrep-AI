@@ -1,5 +1,6 @@
 import {
   getAllInterviewReports,
+  getInterviewAnalytics,
   generateInterviewReport,
   getInterviewReportById,
   deleteInterviewReport,
@@ -31,8 +32,18 @@ export const useInterview = () => {
     progress: 0,
     stageMessage: "",
   });
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
-  const generateReport = async ({ jobDescription, selfDescription, resumeFile }) => {
+  const generateReport = async ({
+    jobDescription,
+    selfDescription,
+    resumeFile,
+    experienceLevel = "fresher",
+    focusMode = "full",
+    useSavedResume = false,
+    saveProfile = false,
+  }) => {
     setloading(true);
     setGenerationProgress({ progress: 5, stageMessage: "Uploading resume..." });
     let response = null;
@@ -41,6 +52,10 @@ export const useInterview = () => {
         jobDescription,
         selfDescription,
         resumeFile,
+        experienceLevel,
+        focusMode,
+        useSavedResume,
+        saveProfile,
         onProgress: (jobUpdate) => {
           setGenerationProgress({
             progress: jobUpdate?.progress ?? 0,
@@ -76,8 +91,10 @@ export const useInterview = () => {
       let response = null;
       try {
         response = await getAllInterviewReports({ page, q: search });
-        setreports(response.interviewReports);
-        setReportsPagination(response.pagination);
+        setreports(Array.isArray(response?.interviewReports) ? response.interviewReports : []);
+        setReportsPagination(
+          response?.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 }
+        );
       } catch (error) {
         setHistoryError(
           error.response?.data?.message || "Unable to load your report history."
@@ -85,7 +102,7 @@ export const useInterview = () => {
       } finally {
         setLoading(false);
       }
-      return response?.interviewReports ?? [];
+      return Array.isArray(response?.interviewReports) ? response.interviewReports : [];
     },
     [setHistoryError, setLoading, setReportsPagination, setreports]
   );
@@ -102,6 +119,19 @@ export const useInterview = () => {
     [setReportsPagination, setreports]
   );
 
+  const getAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    try {
+      const response = await getInterviewAnalytics();
+      setAnalytics(response?.analytics || null);
+      return response?.analytics || null;
+    } catch {
+      return null;
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, []);
+
   return {
     loading,
     generationProgress,
@@ -109,9 +139,12 @@ export const useInterview = () => {
     reports,
     reportsPagination,
     historyError,
+    analytics,
+    analyticsLoading,
     generateReport,
     getReportById,
     getReports,
+    getAnalytics,
     deleteReport,
   };
 };

@@ -16,12 +16,19 @@ main.auth-page {
   width: 100%;
   padding: 4.5rem 1rem 2rem;
   background:
-    radial-gradient(circle at 18% 12%, rgba(59, 130, 246, 0.14), transparent 28rem),
-    radial-gradient(circle at 84% 86%, rgba(56, 189, 248, 0.08), transparent 24rem),
+    radial-gradient(circle at 18% 12%, var(--bg-hero-glow-1), transparent 28rem),
+    radial-gradient(circle at 84% 86%, var(--bg-hero-glow-2), transparent 24rem),
     var(--bg-canvas);
   color: var(--text-primary);
   display: grid;
   place-items: center;
+
+  .auth-theme-corner {
+    position: absolute;
+    top: 1.25rem;
+    right: 1.5rem;
+    z-index: 10;
+  }
 
   .auth-brand {
     position: absolute;
@@ -159,7 +166,7 @@ main.auth-page {
 
     &:hover {
       color: var(--text-primary);
-      background: rgba(148, 163, 184, 0.1);
+      background: var(--hover-surface-tint);
     }
   }
 
@@ -192,7 +199,7 @@ main.auth-page {
     border: 1px solid var(--status-danger-border);
     border-radius: var(--radius-md);
     background: var(--status-danger-bg);
-    color: #fecaca;
+    color: var(--status-danger-text);
     font-size: 0.82rem;
     line-height: 1.45;
     text-align: center;
@@ -204,7 +211,7 @@ main.auth-page {
     border: 1px solid var(--status-good-border);
     border-radius: var(--radius-md);
     background: var(--status-good-bg);
-    color: #a7f3d0;
+    color: var(--status-good-text);
     font-size: 0.82rem;
     line-height: 1.45;
     text-align: center;
@@ -222,7 +229,7 @@ main.auth-page {
     align-self: flex-end;
     border: 0;
     padding: 0.2rem 0;
-    color: var(--accent-cyan);
+    color: var(--accent-ink);
     background: transparent;
     cursor: pointer;
     font: inherit;
@@ -231,7 +238,7 @@ main.auth-page {
     transition: color 140ms ease;
 
     &:hover {
-      color: #7dd3fc;
+      color: var(--accent-ink-hover);
     }
   }
 
@@ -239,6 +246,7 @@ main.auth-page {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 0.75rem;
     margin-top: 0.2rem;
   }
@@ -250,13 +258,13 @@ main.auth-page {
     font-size: 0.88rem;
 
     a {
-      color: var(--accent-cyan);
+      color: var(--accent-ink);
       text-decoration: none;
       font-weight: 600;
       transition: color 140ms ease;
 
       &:hover {
-        color: #7dd3fc;
+        color: var(--accent-ink-hover);
       }
     }
   }
@@ -303,16 +311,25 @@ main.auth-page {
 
 @media (max-width: 480px) {
   main.auth-page {
-    padding: 4.25rem 0.9rem 1.5rem;
+    padding: 4rem 0.75rem 1.35rem;
+
+    .auth-theme-corner {
+      top: 0.9rem;
+      right: 0.9rem;
+    }
 
     .auth-brand {
-      top: 1rem;
-      left: 1rem;
-      font-size: 1.08rem;
+      top: 0.9rem;
+      left: 0.9rem;
+      font-size: 1.05rem;
     }
 
     .form-container {
-      padding: 1.4rem 1.25rem;
+      padding: 1.25rem 1rem;
+    }
+
+    .button {
+      width: 100%;
     }
   }
 }

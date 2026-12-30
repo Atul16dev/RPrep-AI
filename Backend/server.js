@@ -3,6 +3,8 @@ const mongoose = require("mongoose")
 const app = require("./src/app")
 const connectToDB = require("./src/config/database")
 const { getRedisClient, closeRedisClients } = require("./src/config/redis")
+const { initSentry } = require("./src/config/sentry")
+const { startSystemQuotaMonitor } = require("./src/services/systemUsage.service")
 
 const requiredStartupEnvVars = ["MONGO_URI", "JWT_SECRET"]
 
@@ -35,12 +37,14 @@ function registerShutdownHandlers() {
 
 async function startServer() {
     validateStartupEnv()
+    initSentry()
     registerShutdownHandlers()
     getRedisClient()
 
     while (true) {
         try {
             await connectToDB()
+            startSystemQuotaMonitor()
             const port = process.env.PORT || 3000
             activeServer = app.listen(port, () => {
                 console.log(`Server is running on port ${port}`)

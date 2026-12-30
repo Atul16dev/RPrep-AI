@@ -12,6 +12,29 @@ export const api = axios.create({
 });
 
 let unauthorizedHandler = null;
+let refreshPromise = null;
+
+const NON_REFRESHABLE_ROUTES = [
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/google",
+  "/api/auth/refresh",
+  "/api/auth/logout",
+  "/api/auth/logout-all",
+  "/api/auth/verify-registration-otp",
+  "/api/auth/resend-registration-otp",
+  "/api/auth/forgot-password",
+  "/api/auth/reset-password",
+  "/api/auth/account",
+];
+
+const SKIP_REDIRECT_ROUTES = [
+  "/api/auth/get-me",
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/google",
+  "/api/auth/refresh",
+];
 
 export function registerUnauthorizedHandler(handler) {
   unauthorizedHandler = handler;
@@ -22,22 +45,48 @@ export function registerUnauthorizedHandler(handler) {
   };
 }
 
+async function refreshAuthSession() {
+  if (!refreshPromise) {
+    refreshPromise = api.post("/api/auth/refresh").finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error.response?.status;
-    const requestUrl = error.config?.url || "";
-    const skipRedirectRoutes = [
-      "/api/auth/get-me",
-      "/api/auth/login",
-      "/api/auth/register",
-      "/api/auth/google",
-    ];
+    const originalRequest = error.config;
+    const requestUrl = originalRequest?.url || "";
+
+    const canAttemptRefresh =
+      status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !NON_REFRESHABLE_ROUTES.some((route) => requestUrl.includes(route));
+
+    if (canAttemptRefresh) {
+      originalRequest._retry = true;
+      try {
+        await refreshAuthSession();
+        return api(originalRequest);
+      } catch (refreshError) {
+        if (
+          typeof unauthorizedHandler === "function" &&
+          !SKIP_REDIRECT_ROUTES.some((route) => requestUrl.includes(route))
+        ) {
+          unauthorizedHandler();
+        }
+        return Promise.reject(refreshError);
+      }
+    }
 
     if (
       status === 401 &&
       typeof unauthorizedHandler === "function" &&
-      !skipRedirectRoutes.some((route) => requestUrl.includes(route))
+      !SKIP_REDIRECT_ROUTES.some((route) => requestUrl.includes(route))
     ) {
       unauthorizedHandler();
     }

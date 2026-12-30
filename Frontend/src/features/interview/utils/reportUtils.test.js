@@ -4,6 +4,9 @@ import {
   clampScore,
   computePreparationProgress,
   evaluatePasswordRules,
+  findPracticeAttempt,
+  formatExperienceLabel,
+  formatFocusLabel,
   makeTaskKey,
   scoreBand,
 } from "./reportUtils.js";
@@ -57,4 +60,19 @@ test("evaluatePasswordRules verifies length, uppercase, and lowercase requiremen
     hasLowercase: true,
     hasUppercase: true,
   });
+});
+
+test("Tier 2 label helpers and findPracticeAttempt resolve values cleanly", () => {
+  assert.match(formatExperienceLabel("mid"), /1–3 yrs/i);
+  assert.match(formatExperienceLabel("unknown"), /Fresher/i);
+  assert.match(formatFocusLabel("system_design"), /System Design/i);
+  assert.match(formatFocusLabel("unknown"), /Full Loop/i);
+
+  const attempts = [
+    { questionType: "technical", questionIndex: 1, overallScore: 88 },
+    { questionType: "behavioral", questionIndex: 0, overallScore: 76 },
+  ];
+  assert.equal(findPracticeAttempt(attempts, "technical", 1)?.overallScore, 88);
+  assert.equal(findPracticeAttempt(attempts, "technical", 0), null);
+  assert.equal(findPracticeAttempt(null, "behavioral", 0), null);
 });

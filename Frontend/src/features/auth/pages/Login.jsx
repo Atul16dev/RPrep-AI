@@ -4,12 +4,15 @@ import { useNavigate, Link } from "react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import LoadingScreen from "../../../components/LoadingScreen";
+import ThemeToggle from "../../../components/ThemeToggle";
+import { useTheme } from "../../../context/theme.context.js";
 import { GoogleLogin } from "@react-oauth/google";
 import { evaluatePasswordRules } from "../../interview/utils/reportUtils";
 
 const hasGoogleAuth = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 const Login = () => {
+  const { isLight } = useTheme();
   const {
     initializing,
     actionLoading,
@@ -99,6 +102,9 @@ const Login = () => {
 
   return (
     <main className="auth-page">
+      <div className="auth-theme-corner">
+        <ThemeToggle />
+      </div>
       <div
         className="auth-brand"
         onClick={() => navigate("/")}
@@ -306,7 +312,7 @@ const Login = () => {
             <div className="google-login">
               <GoogleLogin
                 text="continue_with"
-                theme="filled_black"
+                theme={isLight ? "outline" : "filled_black"}
                 shape="rectangular"
                 size="large"
                 width="100%"

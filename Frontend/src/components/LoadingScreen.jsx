@@ -1,4 +1,5 @@
 import "./loading-screen.scss";
+import ThinkingCore3D from "./three/ThinkingCore3D";
 
 export default function LoadingScreen({
   message = "Preparing your workspace",
@@ -10,9 +11,7 @@ export default function LoadingScreen({
 
   return (
     <main className="loading-screen" aria-live="polite" aria-busy="true">
-      <div className="loading-orbit" aria-hidden="true">
-        <span className="loading-orbit-dot" />
-      </div>
+      <ThinkingCore3D progress={clampedProgress} hasProgress={hasProgress} />
       <div className="loading-copy">
         <p className="loading-kicker">AI Interviewer</p>
         <h1>{message}</h1>

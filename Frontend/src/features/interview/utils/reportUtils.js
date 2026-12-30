@@ -44,6 +44,36 @@ export function computePreparationProgress(preparationPlan, completedTasks = [])
   };
 }
 
+export const EXPERIENCE_LEVEL_OPTIONS = [
+  { value: "fresher", label: "Intern / Fresher (0–1 yr)" },
+  { value: "mid", label: "Early-Career (1–3 yrs)" },
+  { value: "senior", label: "Senior (4+ yrs)" },
+];
+
+export const FOCUS_MODE_OPTIONS = [
+  { value: "full", label: "Full Loop (Balanced)" },
+  { value: "dsa", label: "DSA & Core CS" },
+  { value: "system_design", label: "System Design" },
+  { value: "behavioral", label: "Behavioral & Leadership" },
+];
+
+export function formatExperienceLabel(value) {
+  return EXPERIENCE_LEVEL_OPTIONS.find((item) => item.value === value)?.label || "Intern / Fresher";
+}
+
+export function formatFocusLabel(value) {
+  return FOCUS_MODE_OPTIONS.find((item) => item.value === value)?.label || "Full Loop";
+}
+
+export function findPracticeAttempt(practiceAttempts, questionType, questionIndex) {
+  if (!Array.isArray(practiceAttempts)) return null;
+  return (
+    practiceAttempts.find(
+      (item) => item.questionType === questionType && item.questionIndex === questionIndex
+    ) || null
+  );
+}
+
 export function evaluatePasswordRules(password = "") {
   return {
     minLength: password.length >= 8 && password.length <= 128,

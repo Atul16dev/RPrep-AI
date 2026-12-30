@@ -1,10 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import styles from "../style/interview.module.scss";
 import LoadingScreen from "../../../components/LoadingScreen";
 import AppHeader from "../../../components/AppHeader";
-import { getInterviewReportById, updateReportProgress } from "../services/interview.api";
-import { computePreparationProgress, makeTaskKey, scoreBand } from "../utils/reportUtils";
+import ScoreHologram3D from "../../../components/three/ScoreHologram3D";
+import VoiceOrb3D from "../../../components/three/VoiceOrb3D";
+import { useToast } from "../../../components/toast.context.js";
+import {
+  getInterviewReportById,
+  practiceMockQuestion,
+  updateReportProgress,
+} from "../services/interview.api";
+import {
+  computePreparationProgress,
+  findPracticeAttempt,
+  formatExperienceLabel,
+  formatFocusLabel,
+  makeTaskKey,
+  scoreBand,
+} from "../utils/reportUtils";
 import {
   ArrowLeft,
   Download,
@@ -29,6 +43,13 @@ import {
   Copy,
   Check,
   ChevronsUpDown,
+  FileCheck2,
+  Mic,
+  MicOff,
+  MessageSquareCode,
+  Send,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 const MATCH_LABEL = { good: "Strong Match", mid: "Good Match", low: "Needs Review" };
@@ -65,6 +86,7 @@ function ScoreDial({ score }) {
 
   return (
     <div className={styles.dial}>
+      <ScoreHologram3D band={band} score={clampedScore} className={styles.dialHologram} />
       <svg
         viewBox="0 0 140 140"
         className={styles.dialSvg}
@@ -73,9 +95,9 @@ function ScoreDial({ score }) {
       >
         <defs>
           <linearGradient id="scoreGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#3b82f6" />
-            <stop offset="55%" stopColor="#38bdf8" />
-            <stop offset="100%" stopColor="#34d399" />
+            <stop offset="0%" stopColor="var(--score-gradient-start)" />
+            <stop offset="55%" stopColor="var(--score-gradient-mid)" />
+            <stop offset="100%" stopColor="var(--score-gradient-end)" />
           </linearGradient>
         </defs>
         <circle cx="70" cy="70" r={radius} className={styles.dialTrack} fill="none" strokeWidth="10" />
@@ -104,34 +126,177 @@ function ScoreDial({ score }) {
   );
 }
 
-function QuestionCard({ index, data, type }) {
+function QuestionCard({ index, data, type, reportId, practiceAttempt, onPracticeSaved }) {
+  const { showToast } = useToast();
   const [copied, setCopied] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
+  const [showSampleAnswer, setShowSampleAnswer] = useState(false);
+  const [draftAnswer, setDraftAnswer] = useState(practiceAttempt?.userAnswer || "");
+  const [evaluating, setEvaluating] = useState(false);
+  const [practiceError, setPracticeError] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const lastSyncedAnswerRef = useRef(practiceAttempt?.userAnswer || "");
+
+  const SpeechRecognition =
+    typeof window !== "undefined"
+      ? window.SpeechRecognition || window.webkitSpeechRecognition
+      : null;
+
+  useEffect(() => {
+    if (
+      practiceAttempt?.userAnswer &&
+      practiceAttempt.userAnswer !== lastSyncedAnswerRef.current
+    ) {
+      lastSyncedAnswerRef.current = practiceAttempt.userAnswer;
+      setDraftAnswer(practiceAttempt.userAnswer);
+    }
+  }, [practiceAttempt?.userAnswer]);
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore speech stop error on unmount.
+        }
+      }
+    };
+  }, []);
 
   const handleCopyAnswer = async () => {
     try {
       await navigator.clipboard.writeText(`Q: ${data.question}\nA: ${data.answer}`);
       setCopied(true);
+      showToast("Question & sample answer copied", { type: "success" });
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // Clipboard API may be blocked in insecure contexts.
     }
   };
 
+  const togglePracticeDrawer = () => {
+    const nextOpen = !practiceOpen;
+    setPracticeOpen(nextOpen);
+    setPracticeError("");
+    if (!nextOpen && isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (!SpeechRecognition) return;
+    setPracticeError("");
+
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.lang = "en-US";
+
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += `${event.results[i][0].transcript} `;
+      }
+      if (transcript.trim()) {
+        setDraftAnswer((prev) => `${prev ? `${prev.trim()} ` : ""}${transcript.trim()}`);
+      }
+    };
+
+    recognition.onerror = () => {
+      setIsListening(false);
+      setPracticeError("Voice capture unavailable or permission denied. You can type your answer.");
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setIsListening(true);
+    } catch {
+      setIsListening(false);
+      setPracticeError("Unable to start voice recognition.");
+    }
+  };
+
+  const handleEvaluatePractice = async () => {
+    const trimmed = draftAnswer.trim();
+    if (trimmed.length < 10) {
+      setPracticeError("Please enter or speak at least 10 characters before evaluating.");
+      return;
+    }
+
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    }
+
+    setPracticeError("");
+    setEvaluating(true);
+    try {
+      const result = await practiceMockQuestion(reportId, {
+        questionType: type,
+        questionIndex: index,
+        userAnswer: trimmed,
+      });
+      if (Array.isArray(result?.practiceAttempts)) {
+        onPracticeSaved(result.practiceAttempts);
+        showToast("AI Coach evaluation saved", { type: "success" });
+      }
+    } catch (error) {
+      setPracticeError(
+        error.response?.data?.message || "Unable to evaluate your answer right now."
+      );
+    } finally {
+      setEvaluating(false);
+    }
+  };
+
+  const rubricEntries = practiceAttempt?.scores
+    ? [
+        { key: "Clarity", value: practiceAttempt.scores.clarity },
+        { key: "Depth", value: practiceAttempt.scores.depth },
+        { key: "Accuracy", value: practiceAttempt.scores.accuracy },
+        { key: type === "behavioral" ? "STAR Flow" : "Structure", value: practiceAttempt.scores.structure },
+      ]
+    : [];
+
   return (
     <div className={styles.qCard}>
       <div className={styles.qCardHead}>
         <span className={styles.qNum}>{String(index + 1).padStart(2, "0")}</span>
         <p className={styles.qText}>{data.question}</p>
-        <button
-          type="button"
-          className={styles.copyBtn}
-          onClick={handleCopyAnswer}
-          aria-label={`Copy question ${index + 1} and answer`}
-          title="Copy Q&A"
-        >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
+        <div className={styles.qCardActions}>
+          {practiceAttempt && (
+            <span
+              className={`${styles.summaryChip} ${styles[scoreBand(practiceAttempt.overallScore)]}`}
+              title="Latest mock practice score"
+            >
+              {practiceAttempt.overallScore}%
+            </span>
+          )}
+          <button
+            type="button"
+            className={styles.copyBtn}
+            onClick={handleCopyAnswer}
+            aria-label={`Copy question ${index + 1} and answer`}
+            title="Copy Q&A"
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+        </div>
       </div>
       <div className={styles.qMeta}>
         {type === "technical" && data.topic && <span className={styles.topicTag}>{data.topic}</span>}
@@ -147,10 +312,217 @@ function QuestionCard({ index, data, type }) {
         <span className={styles.qLabelKey}>What was evaluated: </span>
         {data.intention}
       </p>
-      <p className={styles.qLabel}>
-        <span className={styles.qLabelKeyGood}>Candidate's answer:</span>
-      </p>
-      <p className={styles.qAnswer}>{data.answer}</p>
+
+      <div className={styles.qChoiceBar}>
+        <button
+          type="button"
+          className={`${styles.choiceBtn} ${styles.choicePrimary} ${practiceOpen ? styles.choiceActive : ""}`}
+          onClick={togglePracticeDrawer}
+          aria-expanded={practiceOpen}
+        >
+          <MessageSquareCode size={14} />
+          <span>
+            {practiceOpen
+              ? "Close Practice"
+              : practiceAttempt
+                ? `Practice Again (${practiceAttempt.overallScore}%)`
+                : "Practice Answer"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.choiceBtn} ${styles.choiceSecondary} ${showSampleAnswer ? styles.choiceRevealed : ""}`}
+          onClick={() => setShowSampleAnswer((prev) => !prev)}
+          aria-expanded={showSampleAnswer}
+        >
+          {showSampleAnswer ? <EyeOff size={14} /> : <Eye size={14} />}
+          <span>{showSampleAnswer ? "Hide Sample Answer" : "View Sample Answer"}</span>
+        </button>
+      </div>
+
+      {showSampleAnswer && (
+        <div className={styles.sampleAnswerBox}>
+          <span className={styles.qLabelKeyGood}>Sample Strong Answer</span>
+          <p className={styles.sampleAnswerText}>{data.answer}</p>
+        </div>
+      )}
+
+      {practiceOpen && (
+        <div className={styles.practiceDrawer}>
+          <div className={styles.practiceDrawerHead}>
+            <strong>Interactive Mock Practice</strong>
+            <div className={styles.practiceTools}>
+              {SpeechRecognition && (
+                <button
+                  type="button"
+                  className={`${styles.voiceBtn} ${isListening ? styles.voiceActive : ""}`}
+                  onClick={toggleVoiceInput}
+                  disabled={evaluating}
+                >
+                  {isListening ? <MicOff size={13} /> : <Mic size={13} />}
+                  <span>{isListening ? "Stop Mic" : "Speak Answer"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isListening && (
+            <div className={styles.voiceOrbStrip} role="status" aria-live="polite">
+              <VoiceOrb3D active={isListening} className={styles.voiceOrbCanvas} />
+              <div className={styles.voiceOrbCopy}>
+                <strong>AI Voice Capture Active</strong>
+                <span>Speak naturally — transcription appends automatically</span>
+              </div>
+            </div>
+          )}
+
+          <textarea
+            className={styles.practiceTextarea}
+            rows={4}
+            maxLength={5000}
+            value={draftAnswer}
+            onChange={(e) => setDraftAnswer(e.target.value)}
+            placeholder={
+              type === "behavioral"
+                ? "Structure your story using Situation, Task, Action, and measurable Result..."
+                : "Explain the concept, tradeoffs, edge cases, and concrete examples from your work..."
+            }
+          />
+
+          {practiceError && (
+            <p className={styles.practiceError} role="alert">
+              {practiceError}
+            </p>
+          )}
+
+          <div className={styles.practiceFooter}>
+            <span className={styles.practiceCount}>{draftAnswer.length} / 5,000</span>
+            <button
+              type="button"
+              className={styles.evaluateBtn}
+              onClick={handleEvaluatePractice}
+              disabled={evaluating}
+            >
+              <Send size={13} />
+              <span>
+                {evaluating
+                  ? "Evaluating..."
+                  : practiceAttempt
+                    ? "Re-Evaluate Answer"
+                    : "Evaluate with AI Coach"}
+              </span>
+            </button>
+          </div>
+
+          {practiceAttempt && (
+            <div className={styles.evalCard}>
+              <div className={styles.evalHeader}>
+                <span className={styles.evalTitle}>AI Coach Rubric Evaluation</span>
+                <span
+                  className={`${styles.summaryChip} ${styles[scoreBand(practiceAttempt.overallScore)]}`}
+                >
+                  {practiceAttempt.overallScore} / 100
+                </span>
+              </div>
+
+              {rubricEntries.length > 0 && (
+                <div className={styles.rubricGrid}>
+                  {rubricEntries.map((item) => (
+                    <div key={item.key} className={styles.rubricItem}>
+                      <div className={styles.rubricTop}>
+                        <span>{item.key}</span>
+                        <strong>{item.value}/10</strong>
+                      </div>
+                      <div className={styles.rubricBar}>
+                        <div style={{ width: `${Math.min(100, (item.value || 0) * 10)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className={styles.evalSummary}>{practiceAttempt.modelFeedback}</p>
+
+              <div className={styles.evalColumns}>
+                {practiceAttempt.strengths?.length > 0 && (
+                  <div className={styles.evalListBlock}>
+                    <strong>Strengths</strong>
+                    <ul>
+                      {practiceAttempt.strengths.map((s, si) => (
+                        <li key={si}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {practiceAttempt.improvements?.length > 0 && (
+                  <div className={styles.evalListBlock}>
+                    <strong>Next Improvements</strong>
+                    <ul>
+                      {practiceAttempt.improvements.map((imp, ii) => (
+                        <li key={ii}>{imp}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {practiceAttempt.followUpQuestions?.length > 0 && (
+                <div className={styles.followUpBox}>
+                  <strong>Likely Follow-Up Probing Questions</strong>
+                  <ul>
+                    {practiceAttempt.followUpQuestions.map((fq, fi) => (
+                      <li key={fi}>{fq}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AtsBulletCard({ item, index, highlighted = false, cardRef }) {
+  const { showToast } = useToast();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(item.improved);
+      setCopied(true);
+      showToast("ATS bullet rewrite copied", { type: "success" });
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures.
+    }
+  };
+
+  return (
+    <div
+      ref={cardRef}
+      className={`${styles.bulletCard} ${highlighted ? styles.bulletCardHighlighted : ""}`}
+    >
+      <div className={styles.bulletHead}>
+        <span>Bullet Upgrade #{index + 1}</span>
+        <button type="button" className={styles.copyBtn} onClick={handleCopy}>
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span>{copied ? "Copied" : "Copy Rewrite"}</span>
+        </button>
+      </div>
+      <div className={styles.bulletCompare}>
+        <div className={styles.bulletBefore}>
+          <span>Original</span>
+          <p>{item.original}</p>
+        </div>
+        <div className={styles.bulletAfter}>
+          <span>ATS-Improved</span>
+          <p>{item.improved}</p>
+        </div>
+      </div>
+      <p className={styles.bulletReason}>{item.reason}</p>
     </div>
   );
 }
@@ -253,12 +625,16 @@ export default function InterviewReport() {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const [report, setReport] = useState(null);
+  const [selectedAtsKeyword, setSelectedAtsKeyword] = useState(null);
+  const atsBulletRefs = useRef([]);
   const [loading, setLoading] = useState(true);
   const [reportError, setReportError] = useState("");
   const [openSections, setOpenSections] = useState({
     technical: true,
     behavioral: false,
+    ats: false,
     skills: false,
     roadmap: false,
   });
@@ -279,7 +655,9 @@ export default function InterviewReport() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [downloadModalOpen, isDownloading]);
 
-  const allSectionKeys = ["technical", "behavioral", "skills", "roadmap"];
+  const allSectionKeys = report?.atsAnalysis
+    ? ["technical", "behavioral", "ats", "skills", "roadmap"]
+    : ["technical", "behavioral", "skills", "roadmap"];
   const allOpen = allSectionKeys.every((key) => Boolean(openSections[key]));
 
   function toggleAllSections() {
@@ -287,6 +665,7 @@ export default function InterviewReport() {
     setOpenSections({
       technical: nextValue,
       behavioral: nextValue,
+      ats: nextValue,
       skills: nextValue,
       roadmap: nextValue,
     });
@@ -459,7 +838,7 @@ export default function InterviewReport() {
         colors,
       });
 
-      renderPdfSectionTable(pdf, autoTable, {
+      currentY = renderPdfSectionTable(pdf, autoTable, {
         title: "Preparation Plan",
         startY: currentY,
         head: [["Phase", "Focus", "Tasks"]],
@@ -476,11 +855,31 @@ export default function InterviewReport() {
         colors,
       });
 
+      if (report.atsAnalysis?.bulletRewrites?.length) {
+        renderPdfSectionTable(pdf, autoTable, {
+          title: `ATS Resume Check (${Math.round(report.atsAnalysis.atsScore || 0)}%)`,
+          startY: currentY,
+          head: [["Original", "Improved Bullet", "Why"]],
+          body: report.atsAnalysis.bulletRewrites.map((item) => [
+            item.original,
+            item.improved,
+            item.reason,
+          ]),
+          columnStyles: {
+            0: { cellWidth: 50 },
+            1: { cellWidth: 72 },
+            2: { cellWidth: "auto" },
+          },
+          colors,
+        });
+      }
+
       const safeName =
         report.candidateName?.replace(/[^a-z0-9]/gi, "-").toLowerCase() || "candidate";
 
       pdf.save(`${safeName}-interview-report-${style}.pdf`);
       setDownloadModalOpen(false);
+      showToast(`Exported ${style === "dark" ? "Dark" : "Light"} PDF report`, { type: "success" });
     } catch (error) {
       console.error("Failed to generate PDF:", error);
       setDownloadError("Unable to generate PDF. Please try again.");
@@ -543,7 +942,33 @@ export default function InterviewReport() {
   const behavioralQuestions = Array.isArray(report.behavioralQuestions) ? report.behavioralQuestions : [];
   const skillGaps = Array.isArray(report.skillGaps) ? report.skillGaps : [];
   const preparationPlan = Array.isArray(report.preparationPlan) ? report.preparationPlan : [];
+  const practiceAttempts = Array.isArray(report.practiceAttempts) ? report.practiceAttempts : [];
+  const atsAnalysis = report.atsAnalysis || null;
   const planProgress = computePreparationProgress(preparationPlan, completedTasks);
+  const totalQuestionsCount = technicalQuestions.length + behavioralQuestions.length;
+
+  const handlePracticeSaved = (updatedAttempts) => {
+    setReport((prev) => (prev ? { ...prev, practiceAttempts: updatedAttempts } : prev));
+  };
+
+  const handleSelectAtsKeyword = (kw, fallbackMessage) => {
+    const nextKw = selectedAtsKeyword === kw ? null : kw;
+    setSelectedAtsKeyword(nextKw);
+    if (!nextKw || !atsAnalysis?.bulletRewrites?.length) return;
+
+    const needle = nextKw.toLowerCase();
+    const matchIdx = atsAnalysis.bulletRewrites.findIndex((b) =>
+      `${b.original} ${b.improved} ${b.reason}`.toLowerCase().includes(needle)
+    );
+    if (matchIdx >= 0) {
+      atsBulletRefs.current[matchIdx]?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    } else {
+      showToast(fallbackMessage, { type: "info" });
+    }
+  };
 
   const difficultyCounts = technicalQuestions.reduce(
     (acc, q) => {
@@ -679,8 +1104,21 @@ export default function InterviewReport() {
             <div className={styles.kpiStrip}>
               <span className={styles.kpiPill}>{technicalQuestions.length} Technical Qs</span>
               <span className={styles.kpiPill}>{behavioralQuestions.length} Behavioral Qs</span>
-              <span className={styles.kpiPill}>{skillGaps.length} Skill Gaps</span>
+              {atsAnalysis && (
+                <span className={styles.kpiPill}>{Math.round(atsAnalysis.atsScore || 0)}% ATS Fit</span>
+              )}
+              <span className={styles.kpiPill}>
+                {practiceAttempts.length}/{totalQuestionsCount} Practiced
+              </span>
               <span className={styles.kpiPill}>{planProgress.percentage}% Plan Complete</span>
+              {report.experienceLevel && (
+                <span className={styles.kpiPill}>
+                  {formatExperienceLabel(report.experienceLevel)}
+                </span>
+              )}
+              {report.focusMode && (
+                <span className={styles.kpiPill}>{formatFocusLabel(report.focusMode)}</span>
+              )}
             </div>
           </div>
 
@@ -723,7 +1161,15 @@ export default function InterviewReport() {
             </div>
             <div className={styles.qStack}>
               {technicalQuestions.map((q, i) => (
-                <QuestionCard key={`${q.question}-${i}`} index={i} data={q} type="technical" />
+                <QuestionCard
+                  key={`${q.question}-${i}`}
+                  index={i}
+                  data={q}
+                  type="technical"
+                  reportId={report._id}
+                  practiceAttempt={findPracticeAttempt(practiceAttempts, "technical", i)}
+                  onPracticeSaved={handlePracticeSaved}
+                />
               ))}
             </div>
           </AccordionSection>
@@ -739,10 +1185,145 @@ export default function InterviewReport() {
           >
             <div className={styles.qStack}>
               {behavioralQuestions.map((q, i) => (
-                <QuestionCard key={`${q.question}-${i}`} index={i} data={q} type="behavioral" />
+                <QuestionCard
+                  key={`${q.question}-${i}`}
+                  index={i}
+                  data={q}
+                  type="behavioral"
+                  reportId={report._id}
+                  practiceAttempt={findPracticeAttempt(practiceAttempts, "behavioral", i)}
+                  onPracticeSaved={handlePracticeSaved}
+                />
               ))}
             </div>
           </AccordionSection>
+
+          {atsAnalysis && (
+            <AccordionSection
+              id="ats-analysis"
+              title="ATS Resume Check & Bullet Rewrites"
+              badge={`${Math.round(atsAnalysis.atsScore || 0)}% ATS`}
+              icon={FileCheck2}
+              iconClass="chipGreen"
+              isOpen={openSections.ats}
+              onToggle={() => toggleSection("ats")}
+            >
+              <div className={styles.atsOverview}>
+                <div className={styles.atsScoreHead}>
+                  <span>ATS Resume Alignment Score</span>
+                  <strong>{Math.round(atsAnalysis.atsScore || 0)} / 100</strong>
+                </div>
+                <div className={styles.progressBarTrack}>
+                  <div
+                    className={styles.progressBarFill}
+                    style={{
+                      width: `${Math.min(100, Math.max(0, Number(atsAnalysis.atsScore) || 0))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className={styles.atsKeywordGrid}>
+                <div className={styles.atsKeywordPanel}>
+                  <h3>Matched Keywords ({atsAnalysis.matchedKeywords?.length || 0})</h3>
+                  <div className={styles.keywordChipList}>
+                    {atsAnalysis.matchedKeywords?.length > 0 ? (
+                      atsAnalysis.matchedKeywords.map((kw, idx) => {
+                        const isActive = selectedAtsKeyword === kw;
+                        return (
+                          <button
+                            key={`${kw}-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              handleSelectAtsKeyword(kw, `"${kw}" matched in resume text`)
+                            }
+                            className={`${styles.summaryChip} ${styles.summaryChipBtn} ${styles.good} ${
+                              isActive ? styles.keywordActive : ""
+                            }`}
+                            aria-pressed={isActive}
+                            title={`Click to highlight bullet rewrites mentioning ${kw}`}
+                          >
+                            {kw}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <span className={styles.emptyMeta}>No exact keyword matches captured.</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className={styles.atsKeywordPanel}>
+                  <h3>Missing High-Signal Keywords ({atsAnalysis.missingKeywords?.length || 0})</h3>
+                  <div className={styles.keywordChipList}>
+                    {atsAnalysis.missingKeywords?.length > 0 ? (
+                      atsAnalysis.missingKeywords.map((kw, idx) => {
+                        const isActive = selectedAtsKeyword === kw;
+                        return (
+                          <button
+                            key={`${kw}-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              handleSelectAtsKeyword(kw, `Consider weaving "${kw}" into a bullet above`)
+                            }
+                            className={`${styles.summaryChip} ${styles.summaryChipBtn} ${styles.low} ${
+                              isActive ? styles.keywordActive : ""
+                            }`}
+                            aria-pressed={isActive}
+                            title={`Click to locate bullet rewrites for ${kw}`}
+                          >
+                            {kw}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <span className={styles.emptyMeta}>Strong keyword coverage — no critical omissions.</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {selectedAtsKeyword && (
+                <div className={styles.atsFilterBar}>
+                  <span>
+                    Highlighting bullets mentioning <strong>{selectedAtsKeyword}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.clearKeywordBtn}
+                    onClick={() => setSelectedAtsKeyword(null)}
+                  >
+                    Clear focus
+                  </button>
+                </div>
+              )}
+
+              {atsAnalysis.bulletRewrites?.length > 0 && (
+                <div className={styles.bulletList}>
+                  {atsAnalysis.bulletRewrites.map((item, idx) => {
+                    const needle = selectedAtsKeyword?.toLowerCase() || "";
+                    const isHighlighted = Boolean(
+                      needle &&
+                        `${item.original} ${item.improved} ${item.reason}`
+                          .toLowerCase()
+                          .includes(needle)
+                    );
+                    return (
+                      <AtsBulletCard
+                        key={idx}
+                        item={item}
+                        index={idx}
+                        highlighted={isHighlighted}
+                        cardRef={(el) => {
+                          atsBulletRefs.current[idx] = el;
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </AccordionSection>
+          )}
 
           <AccordionSection
             id="skill-gaps"

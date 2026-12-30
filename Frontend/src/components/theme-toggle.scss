@@ -1,0 +1,56 @@
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 0.52rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
+  transition:
+    color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+
+  &.with-label {
+    padding: 0 0.82rem;
+  }
+
+  &:hover {
+    color: var(--text-primary);
+    border-color: var(--border-accent);
+    background: var(--bg-surface-subtle);
+    transform: translateY(-1px);
+  }
+
+  &:active {
+    transform: translateY(0) scale(0.98);
+  }
+}
+
+.theme-toggle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--theme-icon-color);
+  transition: transform 240ms var(--ease-out);
+
+  .theme-toggle-btn:hover & {
+    transform: rotate(14deg);
+  }
+}
+
+.theme-toggle-text {
+  white-space: nowrap;
+}

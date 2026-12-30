@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../features/auth/hooks/useAuth";
-import { ChevronDown, History, LayoutDashboard, LogOut, User } from "lucide-react";
+import { ChevronDown, History, LayoutDashboard, LogOut, ShieldAlert, User } from "lucide-react";
 import "./profile-menu.scss";
 
 export default function ProfileMenu({ mobile = false, onAction }) {
@@ -122,6 +122,20 @@ export default function ProfileMenu({ mobile = false, onAction }) {
             <User size={15} />
             Account Profile
           </button>
+          {user.role === "admin" && (
+            <button
+              type="button"
+              role="menuitem"
+              className="profile-dropdown-action"
+              onClick={() => {
+                closeProfile();
+                navigate("/admin");
+              }}
+            >
+              <ShieldAlert size={15} />
+              Admin Console
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

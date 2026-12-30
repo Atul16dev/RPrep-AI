@@ -11,11 +11,17 @@ import {
   Search,
   Trash2,
   X,
+  TrendingUp,
+  CheckCircle2,
+  MessageSquareCode,
+  Target,
 } from "lucide-react";
 import { Link } from "react-router";
 import { useInterview } from "../hooks/useInterview";
-import { scoreBand } from "../utils/reportUtils";
+import { formatExperienceLabel, formatFocusLabel, scoreBand } from "../utils/reportUtils";
 import AppHeader from "../../../components/AppHeader";
+import SkillGapOrbit3D from "../../../components/three/SkillGapOrbit3D";
+import { useToast } from "../../../components/toast.context.js";
 import styles from "../style/history.module.scss";
 
 function formatDate(iso) {
@@ -39,10 +45,20 @@ function queryPreview(query) {
 }
 
 export default function History() {
-  const { loading, reports, reportsPagination, historyError, getReports, deleteReport } =
-    useInterview();
+  const {
+    loading,
+    reports,
+    reportsPagination,
+    historyError,
+    analytics,
+    getReports,
+    getAnalytics,
+    deleteReport,
+  } = useInterview();
+  const { showToast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
+  const [gapViewMode, setGapViewMode] = useState("orbit");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [deleteError, setDeleteError] = useState("");
@@ -50,11 +66,13 @@ export default function History() {
 
   const currentPage = reportsPagination?.page || 1;
   const totalPages = reportsPagination?.totalPages || 1;
+  const safeReports = Array.isArray(reports) ? reports : [];
 
   useEffect(() => {
     getReports(1, "");
+    getAnalytics();
     initialLoadDone.current = true;
-  }, [getReports]);
+  }, [getReports, getAnalytics]);
 
   useEffect(() => {
     if (!initialLoadDone.current) return undefined;
@@ -79,9 +97,11 @@ export default function History() {
     setDeleteError("");
     setDeletingId(reportId);
     try {
-      const remainingOnPage = reports.length - 1;
+      const remainingOnPage = safeReports.length - 1;
       await deleteReport(reportId);
       setConfirmDeleteId(null);
+      showToast("Interview report deleted", { type: "success" });
+      await getAnalytics();
       if (remainingOnPage === 0 && currentPage > 1) {
         await getReports(currentPage - 1, activeQuery);
       }
@@ -121,6 +141,158 @@ export default function History() {
               </Link>
             </div>
           </div>
+
+          {analytics && analytics.totalReports > 0 && (
+            <section className={styles.analyticsSection} aria-label="Readiness Analytics">
+              <div className={styles.kpiGrid}>
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>
+                    <TrendingUp size={14} /> Avg Match Score
+                  </span>
+                  <div className={styles.kpiValueRow}>
+                    <strong>{analytics.averageMatchScore}%</strong>
+                    {analytics.scoreDelta !== null && (
+                      <span
+                        className={`${styles.deltaBadge} ${
+                          analytics.scoreDelta >= 0 ? styles.good : styles.low
+                        }`}
+                      >
+                        {analytics.scoreDelta >= 0 ? `+${analytics.scoreDelta}%` : `${analytics.scoreDelta}%`} latest
+                      </span>
+                    )}
+                  </div>
+                  <span className={styles.kpiSub}>Best match: {analytics.bestMatchScore}%</span>
+                </div>
+
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>
+                    <CheckCircle2 size={14} /> Prep Completion
+                  </span>
+                  <div className={styles.kpiValueRow}>
+                    <strong>{analytics.completionRate}%</strong>
+                  </div>
+                  <span className={styles.kpiSub}>
+                    {analytics.tasksCompleted} of {analytics.totalTasks} tasks done
+                  </span>
+                </div>
+
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>
+                    <MessageSquareCode size={14} /> Mock Practice
+                  </span>
+                  <div className={styles.kpiValueRow}>
+                    <strong>{analytics.questionsPracticed}</strong>
+                  </div>
+                  <span className={styles.kpiSub}>
+                    {analytics.averagePracticeScore !== null
+                      ? `Avg answer score: ${analytics.averagePracticeScore}/100`
+                      : "Practice Qs inside any report"}
+                  </span>
+                </div>
+
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>
+                    <Target size={14} /> Applications
+                  </span>
+                  <div className={styles.kpiValueRow}>
+                    <strong>{analytics.totalReports}</strong>
+                  </div>
+                  <span className={styles.kpiSub}>
+                    Latest score: {analytics.latestMatchScore ?? 0}%
+                  </span>
+                </div>
+              </div>
+
+              <div className={styles.insightsGrid}>
+                <div className={styles.insightCard}>
+                  <div className={styles.insightHead}>
+                    <h2>Match Score Trend</h2>
+                    <span>Recent {analytics.scoreTrend.length} reports</span>
+                  </div>
+                  <div className={styles.trendBars}>
+                    {analytics.scoreTrend.map((point) => {
+                      const band = scoreBand(point.matchScore);
+                      return (
+                        <Link
+                          key={point.id}
+                          to={`/interview/${point.id}`}
+                          state={{ from: "history" }}
+                          className={styles.trendCol}
+                          title={`${point.position} — ${point.matchScore}% (${formatDate(point.createdAt)})`}
+                        >
+                          <span className={styles.trendScore}>{point.matchScore}%</span>
+                          <div className={styles.trendTrack}>
+                            <div
+                              className={`${styles.trendFill} ${styles[band]}`}
+                              style={{ height: `${Math.max(12, Math.min(100, point.matchScore))}%` }}
+                            />
+                          </div>
+                          <span className={styles.trendLabel}>{point.position}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className={styles.insightCard}>
+                  <div className={styles.insightHead}>
+                    <h2>Recurring Skill Gaps</h2>
+                    <div className={styles.insightHeadControls}>
+                      {analytics.topSkillGaps?.length > 0 && (
+                        <div className={styles.viewToggle} role="group" aria-label="Skill gap view mode">
+                          <button
+                            type="button"
+                            className={`${styles.viewToggleBtn} ${
+                              gapViewMode === "orbit" ? styles.viewToggleActive : ""
+                            }`}
+                            onClick={() => setGapViewMode("orbit")}
+                            aria-pressed={gapViewMode === "orbit"}
+                          >
+                            3D Orbit
+                          </button>
+                          <button
+                            type="button"
+                            className={`${styles.viewToggleBtn} ${
+                              gapViewMode === "list" ? styles.viewToggleActive : ""
+                            }`}
+                            onClick={() => setGapViewMode("list")}
+                            aria-pressed={gapViewMode === "list"}
+                          >
+                            List
+                          </button>
+                        </div>
+                      )}
+                      <span>Focus areas across roles</span>
+                    </div>
+                  </div>
+                  {analytics.topSkillGaps?.length > 0 ? (
+                    gapViewMode === "orbit" ? (
+                      <SkillGapOrbit3D gaps={analytics.topSkillGaps} className={styles.orbitContainer} />
+                    ) : (
+                      <div className={styles.gapChipGrid}>
+                        {analytics.topSkillGaps.map((gap) => {
+                          const band =
+                            gap.highestSeverity === "high"
+                              ? "low"
+                              : gap.highestSeverity === "medium"
+                                ? "mid"
+                                : "good";
+                          return (
+                            <span key={gap.skill} className={`${styles.gapAnalyticsChip} ${styles[band]}`}>
+                              {gap.skill}
+                              <strong>{gap.count}x</strong>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : (
+                    <p className={styles.emptyInsight}>No recurring skill gaps logged yet.</p>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
 
           <div className={styles.searchBar}>
             <Search size={16} className={styles.searchIcon} aria-hidden="true" />
@@ -179,7 +351,7 @@ export default function History() {
             </div>
           )}
 
-          {!loading && !historyError && reports.length === 0 && (
+          {!loading && !historyError && safeReports.length === 0 && (
             <div className={styles.state}>
               <FileText size={28} />
               <h2>{activeQuery ? "No matching reports" : "No reports yet"}</h2>
@@ -208,10 +380,10 @@ export default function History() {
             </div>
           )}
 
-          {!loading && !historyError && reports.length > 0 && (
+          {!loading && !historyError && safeReports.length > 0 && (
             <>
               <div className={styles.list}>
-                {reports.map((report) => {
+                {safeReports.map((report) => {
                   const isConfirming = confirmDeleteId === report._id;
                   const isDeleting = deletingId === report._id;
                   const band = scoreBand(report.matchScore);
@@ -241,6 +413,16 @@ export default function History() {
                             <span>
                               <Clock size={13} /> {formatTime(report.createdAt)}
                             </span>
+                            {report.experienceLevel && (
+                              <span className={styles.metaTag}>
+                                {formatExperienceLabel(report.experienceLevel)}
+                              </span>
+                            )}
+                            {report.focusMode && report.focusMode !== "full" && (
+                              <span className={styles.metaTag}>
+                                {formatFocusLabel(report.focusMode)}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <ArrowRight className={styles.arrow} size={18} />

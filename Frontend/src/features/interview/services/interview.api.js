@@ -96,12 +96,22 @@ export const generateInterviewReport = async ({
   jobDescription,
   selfDescription,
   resumeFile,
+  experienceLevel = "fresher",
+  focusMode = "full",
+  useSavedResume = false,
+  saveProfile = false,
   onProgress,
 }) => {
   const formData = new FormData();
   formData.append("jobDescription", jobDescription);
   formData.append("selfDescription", selfDescription);
-  formData.append("resume", resumeFile);
+  formData.append("experienceLevel", experienceLevel);
+  formData.append("focusMode", focusMode);
+  formData.append("useSavedResume", useSavedResume ? "true" : "false");
+  formData.append("saveProfile", saveProfile ? "true" : "false");
+  if (resumeFile) {
+    formData.append("resume", resumeFile);
+  }
 
   const response = await api.post("/api/interview", formData);
   const data = response.data;
@@ -150,6 +160,23 @@ export const deleteInterviewReport = async (interviewId) => {
 export const updateReportProgress = async (interviewId, completedTasks) => {
   const response = await api.patch(`/api/interview/${interviewId}/progress`, {
     completedTasks,
+  });
+  return response.data;
+};
+
+export const getInterviewAnalytics = async () => {
+  const response = await api.get("/api/interview/analytics");
+  return response.data;
+};
+
+export const practiceMockQuestion = async (
+  interviewId,
+  { questionType, questionIndex, userAnswer }
+) => {
+  const response = await api.post(`/api/interview/${interviewId}/practice`, {
+    questionType,
+    questionIndex,
+    userAnswer,
   });
   return response.data;
 };

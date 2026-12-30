@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../features/auth/hooks/useAuth";
+import { useFeedback } from "../features/feedback/feedback.context";
 
 export default function Footer() {
   const navigate = useNavigate();
   const { user, handleLogout } = useAuth();
+  const { openFeedback } = useFeedback();
   const currentYear = new Date().getFullYear();
   const [isSignOutOpen, setIsSignOutOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -92,6 +94,11 @@ export default function Footer() {
                 onClick={() => navigate(user ? "/dashboard" : "/register")}
               >
                 {user ? "Workspace" : "Get Started"}
+              </button>
+            </li>
+            <li>
+              <button type="button" className="footer-link" onClick={() => openFeedback("review")}>
+                Feedback
               </button>
             </li>
           </ul>

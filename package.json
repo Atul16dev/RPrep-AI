@@ -6,8 +6,11 @@
   "scripts": {
     "dev": "node scripts/dev.js",
     "test": "npm --prefix Backend test && npm --prefix Frontend test",
+    "test:e2e": "npm --prefix Frontend run test:e2e",
     "lint": "npm --prefix Frontend run lint",
     "build": "npm --prefix Frontend run build",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
     "install:all": "npm --prefix Backend install && npm --prefix Frontend install"
   }
 }

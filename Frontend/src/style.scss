@@ -27,7 +27,17 @@ body,
 
 html {
   overscroll-behavior-y: none;
-  scrollbar-color: #334155 var(--bg-canvas);
+  scrollbar-color: var(--scrollbar-thumb) var(--bg-canvas);
+}
+
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 200ms var(--ease-out),
+    color 180ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out) !important;
 }
 
 button,
@@ -53,11 +63,11 @@ select {
 ::-webkit-scrollbar-thumb {
   border: 2px solid var(--bg-canvas);
   border-radius: 999px;
-  background: #334155;
+  background: var(--scrollbar-thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: var(--scrollbar-thumb-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

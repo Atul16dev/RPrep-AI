@@ -14,23 +14,112 @@ import {
   X,
 } from "lucide-react";
 import { useInterview } from "../hooks/useInterview.js";
+import { useAuth } from "../../auth/hooks/useAuth.js";
+import {
+  EXPERIENCE_LEVEL_OPTIONS,
+  FOCUS_MODE_OPTIONS,
+} from "../utils/reportUtils.js";
 import { useNavigate } from "react-router";
 import LoadingScreen from "../../../components/LoadingScreen.jsx";
 import AppHeader from "../../../components/AppHeader.jsx";
+import WorkspaceParticles3D from "../../../components/three/WorkspaceParticles3D.jsx";
+import { useToast } from "../../../components/toast.context.js";
 
 const MAX_JOB_DESCRIPTION_CHARS = 20000;
 const MAX_SELF_DESCRIPTION_CHARS = 10000;
 
 const Home = () => {
+  const { user, refreshUser } = useAuth();
   const { loading, generationProgress, generateReport } = useInterview();
   const [jobDescription, setJobDescription] = useState("");
   const [selfDescription, setSelfDescription] = useState("");
+  const [experienceLevel, setExperienceLevel] = useState(
+    user?.preferredExperienceLevel || "fresher"
+  );
+  const [focusMode, setFocusMode] = useState("full");
+  const [usingSavedResume, setUsingSavedResume] = useState(false);
+  const [saveProfile, setSaveProfile] = useState(true);
   const [error, setError] = useState("");
   const [resumeFile, setResumeFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const resumeInputRef = useRef();
+  const cardRef = useRef(null);
+  const rafIdRef = useRef(null);
 
   const navigate = useNavigate();
+  const { showToast } = useToast();
+
+  const hasSavedProfile = Boolean(
+    user?.hasSavedResume || (user?.defaultSelfDescription && user.defaultSelfDescription.trim())
+  );
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
+    };
+  }, []);
+
+  const supportsCardMotion = () => {
+    if (typeof window === "undefined") return false;
+    return (
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      window.innerWidth > 1024
+    );
+  };
+
+  const handleCardMouseEnter = () => {
+    if (!supportsCardMotion()) return;
+    cardRef.current?.classList.add("is-hovered");
+  };
+
+  const handleCardMouseMove = (event) => {
+    if (!supportsCardMotion()) return;
+    const card = cardRef.current;
+    if (!card) return;
+
+    const rect = card.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const centerX = rect.width / 2 || 1;
+    const centerY = rect.height / 2 || 1;
+
+    const rotateY = ((x - centerX) / centerX) * 2.4;
+    const rotateX = ((centerY - y) / centerY) * 2.4;
+
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
+    }
+
+    rafIdRef.current = requestAnimationFrame(() => {
+      card.classList.add("is-hovered");
+      card.style.setProperty("--glow-x", `${x.toFixed(1)}px`);
+      card.style.setProperty("--glow-y", `${y.toFixed(1)}px`);
+      card.style.setProperty("--tilt-x", `${rotateX.toFixed(2)}deg`);
+      card.style.setProperty("--tilt-y", `${rotateY.toFixed(2)}deg`);
+    });
+  };
+
+  const handleCardMouseLeave = () => {
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    const card = cardRef.current;
+    if (!card) return;
+    card.classList.remove("is-hovered");
+    card.style.setProperty("--tilt-x", "0deg");
+    card.style.setProperty("--tilt-y", "0deg");
+    card.style.setProperty("--glow-x", "50%");
+    card.style.setProperty("--glow-y", "50%");
+  };
+
+  useEffect(() => {
+    if (user?.preferredExperienceLevel) {
+      setExperienceLevel((prev) => prev || user.preferredExperienceLevel);
+    }
+  }, [user?.preferredExperienceLevel]);
 
   useEffect(() => {
     if (!error) return undefined;
@@ -58,7 +147,9 @@ const Home = () => {
     }
 
     setError("");
+    setUsingSavedResume(false);
     setResumeFile(file);
+    showToast(`Attached ${file.name}`, { type: "success" });
   };
 
   const handleResumeDrop = (event) => {
@@ -69,7 +160,25 @@ const Home = () => {
 
   const removeResume = () => {
     setResumeFile(null);
+    setUsingSavedResume(false);
     if (resumeInputRef.current) resumeInputRef.current.value = "";
+    showToast("Resume cleared", { type: "info" });
+  };
+
+  const handleApplySavedProfile = () => {
+    setError("");
+    if (user?.defaultSelfDescription) {
+      setSelfDescription(user.defaultSelfDescription);
+    }
+    if (user?.preferredExperienceLevel) {
+      setExperienceLevel(user.preferredExperienceLevel);
+    }
+    if (user?.hasSavedResume) {
+      setResumeFile(null);
+      if (resumeInputRef.current) resumeInputRef.current.value = "";
+      setUsingSavedResume(true);
+    }
+    showToast("Saved profile applied to workspace", { type: "success" });
   };
 
   const handleGenerateReport = async () => {
@@ -84,7 +193,7 @@ const Home = () => {
       missingFields.push("Self Description");
     }
 
-    if (!resumeFile) {
+    if (!resumeFile && !usingSavedResume) {
       missingFields.push("Upload Resume");
     }
 
@@ -94,10 +203,21 @@ const Home = () => {
     }
 
     try {
-      const data = await generateReport({ jobDescription, selfDescription, resumeFile });
+      const data = await generateReport({
+        jobDescription,
+        selfDescription,
+        resumeFile,
+        experienceLevel,
+        focusMode,
+        useSavedResume: usingSavedResume && !resumeFile,
+        saveProfile,
+      });
       if (!data?.interviewReport?._id) {
         setError("We could not generate your report. Please try again.");
         return;
+      }
+      if (saveProfile) {
+        await refreshUser();
       }
       navigate(`/interview/${data.interviewReport._id}`, { state: { from: "dashboard" } });
     } catch (requestError) {
@@ -124,7 +244,16 @@ const Home = () => {
       <AppHeader />
 
       <main className="home">
-        <div className="interview-layout">
+        <WorkspaceParticles3D className="workspace-particles-canvas" />
+        <div
+          className="interview-layout"
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              handleGenerateReport();
+            }
+          }}
+        >
           <div className="dashboard-hero">
             <div className="ai-badge">
               <Sparkles size={14} />
@@ -175,7 +304,13 @@ const Home = () => {
             </div>
           </div>
 
-          <div className="interview-input-group">
+          <div
+            className="interview-input-group"
+            ref={cardRef}
+            onMouseEnter={handleCardMouseEnter}
+            onMouseMove={handleCardMouseMove}
+            onMouseLeave={handleCardMouseLeave}
+          >
             <div className="left">
               <div className="section-heading">
                 <div className="icon-box">
@@ -188,6 +323,7 @@ const Home = () => {
               </div>
 
               <textarea
+                aria-label="Job Description"
                 value={jobDescription}
                 maxLength={MAX_JOB_DESCRIPTION_CHARS}
                 onChange={(e) => setJobDescription(e.target.value)}
@@ -201,6 +337,59 @@ const Home = () => {
             </div>
 
             <div className="right">
+              {hasSavedProfile && (
+                <div className="saved-profile-banner">
+                  <div className="saved-profile-info">
+                    <strong>Saved Candidate Profile</strong>
+                    <span>
+                      {user.hasSavedResume
+                        ? `${user.savedResumeName || "Saved Resume.pdf"}`
+                        : "Saved self-description"}
+                      {user.defaultSelfDescription ? " · Bio ready" : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className={`saved-profile-btn ${usingSavedResume ? "is-active" : ""}`}
+                    onClick={handleApplySavedProfile}
+                  >
+                    {usingSavedResume ? "Profile Applied" : "Use Saved Profile"}
+                  </button>
+                </div>
+              )}
+
+              <div className="customization-grid">
+                <div className="custom-field">
+                  <label htmlFor="experienceLevel">Experience Level</label>
+                  <select
+                    id="experienceLevel"
+                    value={experienceLevel}
+                    onChange={(e) => setExperienceLevel(e.target.value)}
+                  >
+                    {EXPERIENCE_LEVEL_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="custom-field">
+                  <label htmlFor="focusMode">Round Focus</label>
+                  <select
+                    id="focusMode"
+                    value={focusMode}
+                    onChange={(e) => setFocusMode(e.target.value)}
+                  >
+                    {FOCUS_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="input-group">
                 <div className="section-heading">
                   <div className="icon-box">
@@ -213,7 +402,7 @@ const Home = () => {
                 </div>
 
                 <div
-                  className={`upload-box ${resumeFile ? "has-file" : ""} ${
+                  className={`upload-box ${resumeFile || usingSavedResume ? "has-file" : ""} ${
                     isDragging ? "is-dragging" : ""
                   }`}
                   onDragEnter={(event) => {
@@ -230,14 +419,22 @@ const Home = () => {
                   }}
                   onDrop={handleResumeDrop}
                 >
-                  {resumeFile ? (
+                  {resumeFile || usingSavedResume ? (
                     <div className="selected-file" aria-live="polite">
                       <div className="selected-file-icon">
                         <FileText size={22} />
                       </div>
                       <div className="selected-file-info">
-                        <strong>{resumeFile.name}</strong>
-                        <span>{(resumeFile.size / (1024 * 1024)).toFixed(2)} MB · PDF</span>
+                        <strong>
+                          {resumeFile
+                            ? resumeFile.name
+                            : user?.savedResumeName || "Saved Profile Resume.pdf"}
+                        </strong>
+                        <span>
+                          {resumeFile
+                            ? `${(resumeFile.size / (1024 * 1024)).toFixed(2)} MB · PDF`
+                            : "Using saved profile resume"}
+                        </span>
                       </div>
                       <div className="file-actions">
                         <label
@@ -312,6 +509,7 @@ const Home = () => {
                 </div>
 
                 <textarea
+                  aria-label="Self Description"
                   value={selfDescription}
                   maxLength={MAX_SELF_DESCRIPTION_CHARS}
                   onChange={(e) => setSelfDescription(e.target.value)}
@@ -324,9 +522,20 @@ const Home = () => {
                 </span>
               </div>
 
+              <label className="save-profile-toggle">
+                <input
+                  type="checkbox"
+                  checked={saveProfile}
+                  onChange={(e) => setSaveProfile(e.target.checked)}
+                />
+                <span>Save this resume & bio to my profile for 1-click reuse</span>
+              </label>
+
               <button
                 type="button"
                 onClick={handleGenerateReport}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                title="Generate Interview Report (Ctrl+Enter)"
                 className="button primary-button generate-button"
               >
                 <WandSparkles size={18} />

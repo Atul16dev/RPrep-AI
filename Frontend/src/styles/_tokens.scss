@@ -1,13 +1,39 @@
-:root {
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
   /* Backgrounds & Surfaces */
   --bg-canvas: #060b14;
   --bg-surface: #0c1424;
+  --bg-sidebar: #0c1424;
+  --bg-surface-secondary: #0a1220;
   --bg-surface-elevated: #111c30;
   --bg-surface-subtle: #16243d;
   --bg-input: #0a1220;
+  --bg-input-disabled: rgba(10, 18, 32, 0.55);
+  --bg-header: rgba(6, 11, 20, 0.85);
+  --bg-footer: #040810;
+  --bg-band-alt: #08101d;
+  --bg-cta-surface: #0a1426;
+  --bg-card-glass: rgba(12, 20, 36, 0.92);
+  --bg-card-muted: rgba(6, 11, 20, 0.52);
+  --bg-card-hover: #16243d;
+  --bg-overlay: rgba(2, 6, 23, 0.74);
+  --bg-backdrop-soft: rgba(2, 6, 23, 0.62);
+  --bg-toast: rgba(12, 20, 36, 0.94);
+  --bg-track: rgba(148, 163, 184, 0.16);
+  --bg-media: #020617;
+  --bg-hero-glow-1: rgba(59, 130, 246, 0.14);
+  --bg-hero-glow-2: rgba(56, 189, 248, 0.09);
+  --hero-grid-line: rgba(148, 163, 184, 0.045);
+
+  /* Card Surface Gradient (Landing cards) */
+  --bg-feature-card: linear-gradient(155deg, rgba(17, 28, 48, 0.9), rgba(12, 20, 36, 0.96));
+  --bg-score-card: linear-gradient(155deg, rgba(17, 28, 48, 0.96), rgba(12, 20, 36, 0.98));
 
   /* Borders */
   --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-row: rgba(148, 163, 184, 0.08);
   --border-default: rgba(148, 163, 184, 0.24);
   --border-strong: rgba(148, 163, 184, 0.36);
   --border-accent: rgba(56, 189, 248, 0.38);
@@ -29,19 +55,57 @@
   --accent-primary-hover: #2563eb;
   --accent-cyan: #38bdf8;
   --accent-violet: #818cf8;
+  --accent-ink: #38bdf8;
+  --accent-ink-hover: #7dd3fc;
+  --accent-soft-bg: rgba(56, 189, 248, 0.12);
+  --accent-soft-border: rgba(56, 189, 248, 0.32);
+  --accent-soft-text: #bae6fd;
+  --accent-blue-soft-bg: rgba(59, 130, 246, 0.14);
+  --accent-blue-soft-border: rgba(59, 130, 246, 0.36);
+  --accent-blue-soft-text: #93c5fd;
+  --accent-violet-text: #a78bfa;
+  --accent-pink-text: #f472b6;
+  --hero-accent-gradient: linear-gradient(95deg, #60a5fa 0%, #38bdf8 50%, #a78bfa 100%);
+  --score-gradient-start: #3b82f6;
+  --score-gradient-mid: #38bdf8;
+  --score-gradient-end: #34d399;
+  --score-text-gradient: linear-gradient(95deg, #38bdf8, #34d399);
+  --avatar-gradient: linear-gradient(135deg, #3b82f6, #0284c7);
+
+  /* Reviews Highlight Pill */
+  --reviews-pill-bg: linear-gradient(135deg, rgba(251, 191, 36, 0.14), rgba(56, 189, 248, 0.1));
+  --reviews-pill-border: rgba(251, 191, 36, 0.42);
+  --reviews-pill-border-hover: rgba(251, 191, 36, 0.72);
+  --reviews-pill-text: #fde68a;
+  --reviews-pill-star: #fbbf24;
+  --reviews-pill-shadow: 0 0 18px rgba(251, 191, 36, 0.12);
+
+  /* Theme Icon Accent */
+  --theme-icon-color: #fbbf24;
 
   /* Semantic Status */
   --status-good: #34d399;
+  --status-good-text: #6ee7b7;
   --status-good-bg: rgba(52, 211, 153, 0.12);
   --status-good-border: rgba(52, 211, 153, 0.32);
 
   --status-warn: #fbbf24;
+  --status-warn-text: #fde68a;
   --status-warn-bg: rgba(251, 191, 36, 0.12);
   --status-warn-border: rgba(251, 191, 36, 0.32);
 
   --status-danger: #f87171;
+  --status-danger-text: #fecaca;
   --status-danger-bg: rgba(248, 113, 113, 0.12);
   --status-danger-border: rgba(248, 113, 113, 0.36);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #334155;
+  --scrollbar-thumb-hover: #475569;
+
+  /* Interactive Hover Tints */
+  --hover-surface-tint: rgba(148, 163, 184, 0.08);
+  --hover-surface-strong: rgba(148, 163, 184, 0.15);
 
   /* Radii */
   --radius-sm: 6px;
@@ -51,11 +115,127 @@
   --radius-full: 9999px;
 
   /* Elevation & Rings */
+  --shadow-xs: 0 1px 3px rgba(2, 6, 23, 0.25);
   --shadow-sm: 0 2px 8px rgba(2, 6, 23, 0.28);
   --shadow-md: 0 12px 32px rgba(2, 6, 23, 0.36);
   --shadow-lg: 0 24px 64px rgba(2, 6, 23, 0.55);
+  --shadow-primary: 0 6px 18px rgba(59, 130, 246, 0.26);
+  --shadow-primary-hover: 0 8px 22px rgba(37, 99, 235, 0.36);
   --focus-ring: 0 0 0 3px rgba(56, 189, 248, 0.22);
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Backgrounds & Surfaces (Linear / Vercel / Notion SaaS Palette) */
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-sidebar: #FFFFFF;
+  --bg-surface-secondary: #F1F5F9;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-surface-subtle: #F1F5F9;
+  --bg-input: #FFFFFF;
+  --bg-input-disabled: #F1F5F9;
+  --bg-header: rgba(255, 255, 255, 0.88);
+  --bg-footer: #FFFFFF;
+  --bg-band-alt: #F1F5F9;
+  --bg-cta-surface: #FFFFFF;
+  --bg-card-glass: #FFFFFF;
+  --bg-card-muted: #F8FAFC;
+  --bg-card-hover: #F1F5F9;
+  --bg-overlay: rgba(15, 23, 42, 0.42);
+  --bg-backdrop-soft: rgba(15, 23, 42, 0.35);
+  --bg-toast: rgba(255, 255, 255, 0.96);
+  --bg-track: #E2E8F0;
+  --bg-media: #0F172A;
+  --bg-hero-glow-1: rgba(99, 102, 241, 0.08);
+  --bg-hero-glow-2: rgba(79, 70, 229, 0.05);
+  --hero-grid-line: rgba(15, 23, 42, 0.045);
+
+  /* Clean Minimal Card Surfaces */
+  --bg-feature-card: #FFFFFF;
+  --bg-score-card: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+
+  /* Borders */
+  --border-subtle: #E2E8F0;
+  --border-row: #E2E8F0;
+  --border-default: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --border-accent: rgba(99, 102, 241, 0.36);
+  --border-focus: #6366F1;
+
+  /* Text Hierarchy */
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --text-dim: #64748B;
+
+  /* Brand & Accents */
+  --accent-primary: #6366F1;
+  --accent-primary-hover: #4F46E5;
+  --accent-cyan: #4F46E5;
+  --accent-violet: #6366F1;
+  --accent-ink: #4F46E5;
+  --accent-ink-hover: #4338CA;
+  --accent-soft-bg: rgba(99, 102, 241, 0.09);
+  --accent-soft-border: rgba(99, 102, 241, 0.28);
+  --accent-soft-text: #4F46E5;
+  --accent-blue-soft-bg: rgba(99, 102, 241, 0.1);
+  --accent-blue-soft-border: rgba(99, 102, 241, 0.3);
+  --accent-blue-soft-text: #4F46E5;
+  --accent-violet-text: #6366F1;
+  --accent-pink-text: #DB2777;
+  --hero-accent-gradient: linear-gradient(95deg, #4F46E5 0%, #6366F1 55%, #7C3AED 100%);
+  --score-gradient-start: #4F46E5;
+  --score-gradient-mid: #6366F1;
+  --score-gradient-end: #16A34A;
+  --score-text-gradient: linear-gradient(95deg, #4F46E5, #16A34A);
+  --avatar-gradient: linear-gradient(135deg, #6366F1, #4F46E5);
+
+  /* Reviews Highlight Pill */
+  --reviews-pill-bg: #FFFBEB;
+  --reviews-pill-border: #FDE68A;
+  --reviews-pill-border-hover: #F59E0B;
+  --reviews-pill-text: #92400E;
+  --reviews-pill-star: #F59E0B;
+  --reviews-pill-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+
+  /* Theme Icon Accent */
+  --theme-icon-color: #4F46E5;
+
+  /* Semantic Status */
+  --status-good: #16A34A;
+  --status-good-text: #15803D;
+  --status-good-bg: rgba(22, 163, 74, 0.09);
+  --status-good-border: rgba(22, 163, 74, 0.28);
+
+  --status-warn: #D97706;
+  --status-warn-text: #92400E;
+  --status-warn-bg: rgba(245, 158, 11, 0.12);
+  --status-warn-border: rgba(245, 158, 11, 0.34);
+
+  --status-danger: #DC2626;
+  --status-danger-text: #B91C1C;
+  --status-danger-bg: rgba(220, 38, 38, 0.08);
+  --status-danger-border: rgba(220, 38, 38, 0.26);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #CBD5E1;
+  --scrollbar-thumb-hover: #94A3B8;
+
+  /* Interactive Hover Tints */
+  --hover-surface-tint: rgba(15, 23, 42, 0.045);
+  --hover-surface-strong: rgba(15, 23, 42, 0.08);
+
+  /* Subtle SaaS Elevation */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.07), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 20px 44px -8px rgba(15, 23, 42, 0.12), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+  --shadow-primary: 0 2px 8px rgba(99, 102, 241, 0.24);
+  --shadow-primary-hover: 0 4px 14px rgba(79, 70, 229, 0.3);
+  --focus-ring: 0 0 0 3px rgba(99, 102, 241, 0.18);
 }

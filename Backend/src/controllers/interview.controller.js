@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const interviewReportModel = require("../models/interviewReport.model");
 const reportJobModel = require("../models/reportJob.model");
+const userModel = require("../models/user.model");
+const { evaluateMockAnswer } = require("../services/ai.service");
 const {
   enqueueReportJob,
   subscribeToJobUpdates,
@@ -8,6 +10,10 @@ const {
 
 const MAX_JOB_DESCRIPTION_CHARS = 20000;
 const MAX_SELF_DESCRIPTION_CHARS = 10000;
+const MAX_MOCK_ANSWER_CHARS = 5000;
+const ALLOWED_EXPERIENCE_LEVELS = new Set(["fresher", "mid", "senior"]);
+const ALLOWED_FOCUS_MODES = new Set(["full", "dsa", "system_design", "behavioral"]);
+const SEVERITY_WEIGHT = { high: 3, medium: 2, low: 1 };
 
 function isPdfBuffer(buffer) {
   return (
@@ -51,15 +57,57 @@ function decodeCursor(rawCursor) {
 
 async function generateInterviewReportController(req, res) {
   try {
-    if (!req.file) {
+    const {
+      selfDescription,
+      jobDescription,
+      experienceLevel,
+      focusMode,
+      useSavedResume,
+      saveProfile,
+    } = req.body || {};
+
+    const resolvedLevel = experienceLevel === undefined || experienceLevel === ""
+      ? "fresher"
+      : String(experienceLevel).trim();
+    const resolvedFocus = focusMode === undefined || focusMode === ""
+      ? "full"
+      : String(focusMode).trim();
+
+    if (!ALLOWED_EXPERIENCE_LEVELS.has(resolvedLevel)) {
+      return res.status(400).json({ message: "Invalid experience level selected" });
+    }
+
+    if (!ALLOWED_FOCUS_MODES.has(resolvedFocus)) {
+      return res.status(400).json({ message: "Invalid focus mode selected" });
+    }
+
+    const wantsSavedResume = useSavedResume === true || useSavedResume === "true";
+    let savedResumeText = "";
+    let fileBuffer = null;
+    let fileName = "";
+
+    if (req.file) {
+      if (req.file.mimetype !== "application/pdf" || !isPdfBuffer(req.file.buffer)) {
+        return res.status(400).json({ message: "Only valid PDF resumes are supported" });
+      }
+      fileBuffer = Buffer.from(req.file.buffer);
+      fileName = req.file.originalname || "resume.pdf";
+    } else if (wantsSavedResume) {
+      const userRecord = await userModel
+        .findById(req.user.id)
+        .select("savedResumeText savedResumeName")
+        .lean();
+
+      if (!userRecord?.savedResumeText || !userRecord.savedResumeText.trim()) {
+        return res.status(400).json({
+          message: "No saved resume found in your profile. Please upload a PDF resume.",
+        });
+      }
+      savedResumeText = userRecord.savedResumeText;
+      fileName = userRecord.savedResumeName || "Saved Resume.pdf";
+    } else {
       return res.status(400).json({ message: "A PDF resume is required" });
     }
-
-    if (req.file.mimetype !== "application/pdf" || !isPdfBuffer(req.file.buffer)) {
-      return res.status(400).json({ message: "Only valid PDF resumes are supported" });
-    }
-
-    const { selfDescription, jobDescription } = req.body || {};
 
     if (
       typeof selfDescription !== "string" ||
@@ -84,11 +132,18 @@ async function generateInterviewReportController(req, res) {
       });
     }
 
+    const shouldSaveProfile = saveProfile === true || saveProfile === "true";
+
     const job = await enqueueReportJob({
       userId: req.user.id,
-      fileBuffer: Buffer.from(req.file.buffer),
+      fileBuffer,
+      fileName,
+      savedResumeText,
       selfDescription: selfDescription.trim(),
       jobDescription: jobDescription.trim(),
+      experienceLevel: resolvedLevel,
+      focusMode: resolvedFocus,
+      saveProfile: shouldSaveProfile,
     });
 
     return res.status(202).json({
@@ -273,7 +328,7 @@ async function getAllInterviewReportsController(req, res) {
           .find(queryFilter)
           .sort({ createdAt: -1, _id: -1 })
           .limit(limit + 1)
-          .select("candidateName position matchScore jobDescription createdAt")
+          .select("candidateName position matchScore experienceLevel focusMode jobDescription createdAt")
           .lean(),
         interviewReportModel.countDocuments(baseFilter),
       ]);
@@ -301,7 +356,7 @@ async function getAllInterviewReportsController(req, res) {
         .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
-        .select("candidateName position matchScore jobDescription createdAt")
+        .select("candidateName position matchScore experienceLevel focusMode jobDescription createdAt")
         .lean(),
       interviewReportModel.countDocuments(baseFilter),
     ]);
@@ -387,7 +442,7 @@ async function updateReportProgressController(req, res) {
       .findOneAndUpdate(
         { _id: interviewId, user: req.user.id },
         { $set: { completedTasks: sanitizedTasks } },
-        { new: true }
+        { returnDocument: "after" }
       )
       .select("completedTasks")
       .lean();
@@ -408,12 +463,266 @@ async function updateReportProgressController(req, res) {
   }
 }
 
+function buildAnalyticsSummary(reports) {
+  const list = Array.isArray(reports) ? reports : [];
+  const totalReports = list.length;
+
+  if (totalReports === 0) {
+    return {
+      totalReports: 0,
+      averageMatchScore: 0,
+      bestMatchScore: 0,
+      latestMatchScore: null,
+      scoreDelta: null,
+      scoreTrend: [],
+      tasksCompleted: 0,
+      totalTasks: 0,
+      completionRate: 0,
+      questionsPracticed: 0,
+      averagePracticeScore: null,
+      topSkillGaps: [],
+    };
+  }
+
+  let scoreSum = 0;
+  let bestMatchScore = 0;
+  let tasksCompleted = 0;
+  let totalTasks = 0;
+  let questionsPracticed = 0;
+  let practiceScoreSum = 0;
+  const gapMap = new Map();
+
+  for (const report of list) {
+    const score = Number(report.matchScore) || 0;
+    scoreSum += score;
+    if (score > bestMatchScore) bestMatchScore = score;
+
+    const validKeys = new Set();
+    for (const phase of report.preparationPlan || []) {
+      const tasks = Array.isArray(phase?.tasks) ? phase.tasks : [];
+      for (let i = 0; i < tasks.length; i++) {
+        validKeys.add(`${phase.day}::${i}`);
+      }
+    }
+    totalTasks += validKeys.size;
+    for (const key of new Set(report.completedTasks || [])) {
+      if (validKeys.has(key)) tasksCompleted += 1;
+    }
+
+    for (const attempt of report.practiceAttempts || []) {
+      questionsPracticed += 1;
+      practiceScoreSum += Number(attempt.overallScore) || 0;
+    }
+
+    const seenGapInReport = new Set();
+    for (const gap of report.skillGaps || []) {
+      const label = typeof gap?.skill === "string" ? gap.skill.trim() : "";
+      if (!label) continue;
+      const key = label.toLowerCase();
+      if (seenGapInReport.has(key)) continue;
+      seenGapInReport.add(key);
+
+      const severity = SEVERITY_WEIGHT[gap.severity] ? gap.severity : "low";
+      const existing = gapMap.get(key) || {
+        skill: label,
+        count: 0,
+        highCount: 0,
+        weight: 0,
+        highestSeverity: "low",
+      };
+      existing.count += 1;
+      if (severity === "high") existing.highCount += 1;
+      existing.weight += SEVERITY_WEIGHT[severity];
+      if (SEVERITY_WEIGHT[severity] > SEVERITY_WEIGHT[existing.highestSeverity]) {
+        existing.highestSeverity = severity;
+      }
+      gapMap.set(key, existing);
+    }
+  }
+
+  const latestMatchScore = Number(list[0].matchScore) || 0;
+  const previousMatchScore = list[1] !== undefined ? Number(list[1].matchScore) || 0 : null;
+  const scoreDelta = previousMatchScore !== null ? latestMatchScore - previousMatchScore : null;
+
+  const scoreTrend = list
+    .slice(0, 8)
+    .reverse()
+    .map((item) => ({
+      id: String(item._id),
+      position: item.position || "Interview",
+      matchScore: Number(item.matchScore) || 0,
+      createdAt: item.createdAt,
+    }));
+
+  const topSkillGaps = [...gapMap.values()]
+    .sort((a, b) => b.weight - a.weight || b.count - a.count)
+    .slice(0, 6)
+    .map(({ skill, count, highCount, highestSeverity }) => ({
+      skill,
+      count,
+      highCount,
+      highestSeverity,
+    }));
+
+  return {
+    totalReports,
+    averageMatchScore: Math.round(scoreSum / totalReports),
+    bestMatchScore,
+    latestMatchScore,
+    scoreDelta,
+    scoreTrend,
+    tasksCompleted,
+    totalTasks,
+    completionRate: totalTasks > 0 ? Math.round((tasksCompleted / totalTasks) * 100) : 0,
+    questionsPracticed,
+    averagePracticeScore:
+      questionsPracticed > 0 ? Math.round(practiceScoreSum / questionsPracticed) : null,
+    topSkillGaps,
+  };
+}
+
+async function getInterviewAnalyticsController(req, res) {
+  try {
+    const reports = await interviewReportModel
+      .find({ user: req.user.id })
+      .sort({ createdAt: -1 })
+      .select("position matchScore skillGaps preparationPlan completedTasks practiceAttempts createdAt")
+      .lean();
+
+    return res.status(200).json({
+      analytics: buildAnalyticsSummary(reports),
+    });
+  } catch (error) {
+    console.error("Interview analytics lookup failed:", error.message);
+    return res
+      .status(503)
+      .json({ message: "Unable to load readiness analytics right now" });
+  }
+}
+
+async function practiceMockQuestionController(req, res) {
+  const { interviewId } = req.params;
+
+  if (!mongoose.Types.ObjectId.isValid(interviewId)) {
+    return res.status(400).json({ message: "Invalid interview report ID" });
+  }
+
+  const { questionType, questionIndex, userAnswer } = req.body || {};
+
+  if (questionType !== "technical" && questionType !== "behavioral") {
+    return res.status(400).json({ message: "questionType must be technical or behavioral" });
+  }
+
+  if (!Number.isInteger(questionIndex) || questionIndex < 0) {
+    return res.status(400).json({ message: "questionIndex must be a non-negative integer" });
+  }
+
+  const trimmedAnswer = typeof userAnswer === "string" ? userAnswer.trim() : "";
+  if (trimmedAnswer.length < 10) {
+    return res.status(400).json({
+      message: "Please write or speak at least 10 characters so the AI coach can evaluate your answer.",
+    });
+  }
+
+  if (trimmedAnswer.length > MAX_MOCK_ANSWER_CHARS) {
+    return res.status(400).json({
+      message: `Answer must be ${MAX_MOCK_ANSWER_CHARS} characters or fewer.`,
+    });
+  }
+
+  try {
+    const report = await interviewReportModel
+      .findOne({ _id: interviewId, user: req.user.id })
+      .lean();
+
+    if (!report) {
+      return res.status(404).json({ message: "Interview report not found" });
+    }
+
+    const questions =
+      questionType === "technical"
+        ? report.technicalQuestions || []
+        : report.behavioralQuestions || [];
+
+    const targetQuestion = questions[questionIndex];
+    if (!targetQuestion) {
+      return res.status(400).json({ message: "Question not found at the specified index" });
+    }
+
+    const evaluation = await evaluateMockAnswer({
+      position: report.position,
+      experienceLevel: report.experienceLevel || "fresher",
+      focusMode: report.focusMode || "full",
+      questionType,
+      question: targetQuestion.question,
+      referenceAnswer: targetQuestion.answer,
+      intention: targetQuestion.intention,
+      userAnswer: trimmedAnswer,
+    });
+
+    const newAttempt = {
+      questionType,
+      questionIndex,
+      question: targetQuestion.question,
+      userAnswer: trimmedAnswer,
+      overallScore: Math.round(evaluation.overallScore),
+      scores: evaluation.scores,
+      modelFeedback: evaluation.modelFeedback,
+      strengths: evaluation.strengths,
+      improvements: evaluation.improvements,
+      followUpQuestions: evaluation.followUpQuestions,
+      practicedAt: new Date(),
+    };
+
+    const existingAttempts = Array.isArray(report.practiceAttempts)
+      ? report.practiceAttempts.filter(
+          (item) => !(item.questionType === questionType && item.questionIndex === questionIndex)
+        )
+      : [];
+
+    const nextAttempts = [...existingAttempts, newAttempt];
+
+    const updated = await interviewReportModel
+      .findOneAndUpdate(
+        { _id: interviewId, user: req.user.id },
+        { $set: { practiceAttempts: nextAttempts } },
+        { returnDocument: "after" }
+      )
+      .select("practiceAttempts")
+      .lean();
+
+    return res.status(200).json({
+      message: "Answer evaluated successfully",
+      attempt: newAttempt,
+      practiceAttempts: updated?.practiceAttempts || nextAttempts,
+    });
+  } catch (error) {
+    console.error("Mock practice evaluation failed:", error.cause?.message || error.message);
+    if (error.code === "GEMINI_OVERLOADED") {
+      return res.status(503).json({
+        message: "AI service is experiencing high demand right now. Please try again in a few seconds.",
+      });
+    }
+    if (error.code === "GEMINI_REQUEST_FAILED") {
+      return res.status(502).json({
+        message: "AI evaluation is temporarily unavailable. Please try again shortly.",
+      });
+    }
+    return res.status(503).json({
+      message: "Unable to evaluate your practice answer right now.",
+    });
+  }
+}
+
 module.exports = {
   generateInterviewReportController,
   getReportJobStatusController,
   streamReportJobController,
   getInterviewReportByIdController,
   getAllInterviewReportsController,
+  getInterviewAnalyticsController,
   deleteInterviewReportController,
   updateReportProgressController,
+  practiceMockQuestionController,
+  buildAnalyticsSummary,
 };

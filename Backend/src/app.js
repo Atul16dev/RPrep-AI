@@ -2,6 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const { getRedisStatus } = require("./config/redis");
+const { captureException } = require("./config/sentry");
 
 const cookieParser = require("cookie-parser")
 const cors = require("cors")
@@ -40,7 +41,7 @@ app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff")
     res.setHeader("X-Frame-Options", "DENY")
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), display-capture=(self)")
     if (process.env.NODE_ENV === "production" && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
         res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     }
@@ -61,7 +62,14 @@ if (configuredOrigins?.includes("*")) {
 const allowedOrigins = new Set([
     ...(configuredOrigins || []),
     "https://r-prep-ai.vercel.app",
-    ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173"])
+    ...(process.env.NODE_ENV === "production"
+        ? []
+        : [
+              "http://localhost:5173",
+              "http://localhost:5174",
+              "http://127.0.0.1:5173",
+              "http://127.0.0.1:5174",
+          ])
 ])
 
 app.use(cors({
@@ -81,9 +89,13 @@ app.get("/health", (req, res) => {
 
 const authRouter = require("./routes/auth.routes")
 const interviewRouter = require("./routes/interview.routes")
+const feedbackRouter = require("./routes/feedback.routes")
+const adminRouter = require("./routes/admin.routes")
  
 app.use("/api/auth", authRouter)
 app.use("/api/interview", interviewRouter)
+app.use("/api/feedback", feedbackRouter)
+app.use("/api/admin", adminRouter)
 
 app.use("/api", (req, res) => {
     res.status(404).json({ message: "API route not found" })
@@ -101,6 +113,11 @@ app.use((error, req, res, next) => {
 
     if (status >= 500) {
         console.error("Unhandled request error:", error)
+        captureException(error, {
+            requestId: req.requestId,
+            method: req.method,
+            path: req.originalUrl,
+        })
     }
 
     return res.status(status).json({ message })

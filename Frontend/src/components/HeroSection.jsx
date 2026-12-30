@@ -1,11 +1,33 @@
-import React from "react";
+import React, { useRef } from "react";
 import { useNavigate } from "react-router";
 import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
 import { useAuth } from "../features/auth/hooks/useAuth";
+import HeroConstellation3D from "./three/HeroConstellation3D";
 
 export default function HeroSection() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const previewRef = useRef(null);
+
+  const handlePreviewMouseMove = (event) => {
+    const el = previewRef.current;
+    if (!el || typeof window === "undefined") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= 900) {
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+    const y = (event.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+    el.style.setProperty("--preview-rx", `${(-y * 4.5).toFixed(2)}deg`);
+    el.style.setProperty("--preview-ry", `${(x * 4.5).toFixed(2)}deg`);
+  };
+
+  const handlePreviewMouseLeave = () => {
+    const el = previewRef.current;
+    if (!el) return;
+    el.style.setProperty("--preview-rx", "0deg");
+    el.style.setProperty("--preview-ry", "0deg");
+  };
 
   const handleGenerateReport = () => {
     if (user) {
@@ -24,6 +46,7 @@ export default function HeroSection() {
 
   return (
     <section className="hero-section" id="hero">
+      <HeroConstellation3D className="hero-constellation-canvas" />
       <div className="hero-container">
         <div className="hero-content">
           <div className="hero-kicker">
@@ -79,7 +102,12 @@ export default function HeroSection() {
         </div>
 
         <div className="hero-report-preview">
-          <div className="preview-window">
+          <div
+            className="preview-window"
+            ref={previewRef}
+            onMouseMove={handlePreviewMouseMove}
+            onMouseLeave={handlePreviewMouseLeave}
+          >
             <div className="preview-window-bar" aria-hidden="true">
               <div className="preview-dots">
                 <span />

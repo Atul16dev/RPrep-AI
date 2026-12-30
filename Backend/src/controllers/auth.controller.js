@@ -1,14 +1,25 @@
 const userModel = require("../models/user.model");
+const refreshSessionModel = require("../models/refreshSession.model");
+const interviewReportModel = require("../models/interviewReport.model");
+const reportJobModel = require("../models/reportJob.model");
+const reviewModel = require("../models/review.model");
+const bugReportModel = require("../models/bugReport.model");
+const { destroyCloudinaryAttachments } = require("./feedback.controller");
 const { OAuth2Client } = require("google-auth-library");
 const cloudinary = require("../config/cloudinary");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { blacklistToken } = require("../services/tokenBlacklist.service");
+const {
+  blacklistToken,
+  revokeAllUserSessions,
+} = require("../services/tokenBlacklist.service");
 const crypto = require("crypto");
 const pendingRegistrationModel = require("../models/pendingRegistration.model");
 const passwordResetModel = require("../models/passwordReset.model");
 const { sendRegistrationOtp, sendPasswordResetOtp } = require("../services/email.service");
 const { hashOtp, verifyOtpHash, isValidImageSignature } = require("../utils/crypto.util");
+const { resolveEffectiveRole, isConfiguredAdminEmail } = require("../utils/admin.util");
+const { scheduleAutoThresholdCheck } = require("../services/systemUsage.service");
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -19,12 +30,22 @@ const authCookieOptions = {
   sameSite: isProduction ? "none" : "lax",
   path: "/",
 };
+const refreshCookieOptions = {
+  ...authCookieOptions,
+  path: "/api/auth",
+};
 
-const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const ACCESS_TOKEN_EXPIRES_IN = "15m";
+const ACCESS_MAX_AGE_MS = 15 * 60 * 1000;
+const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z]).{8,128}$/;
+
+function hashRefreshToken(rawToken) {
+  return crypto.createHash("sha256").update(String(rawToken)).digest("hex");
+}
 
 function signAuthToken(user) {
   if (!process.env.JWT_SECRET) {
@@ -37,10 +58,42 @@ function signAuthToken(user) {
     {
       id: user._id,
       username: user.username,
+      ver: user.tokenVersion ?? 0,
     },
     process.env.JWT_SECRET,
-    { expiresIn: "1d" }
+    { expiresIn: ACCESS_TOKEN_EXPIRES_IN }
   );
+}
+
+async function issueSessionCookies(req, res, user, existingFamilyId = null) {
+  const accessToken = signAuthToken(user);
+  const rawRefreshToken = crypto.randomBytes(48).toString("base64url");
+  const familyId = existingFamilyId || crypto.randomUUID();
+  const refreshExpiresAt = new Date(Date.now() + REFRESH_MAX_AGE_MS);
+
+  await refreshSessionModel.create({
+    user: user._id,
+    familyId,
+    tokenHash: hashRefreshToken(rawRefreshToken),
+    userAgent: String(req.headers?.["user-agent"] || "").slice(0, 200),
+    lastUsedAt: new Date(),
+    expiresAt: refreshExpiresAt,
+  });
+
+  res.cookie("token", accessToken, {
+    ...authCookieOptions,
+    maxAge: ACCESS_MAX_AGE_MS,
+  });
+
+  res.cookie("refreshToken", rawRefreshToken, {
+    ...refreshCookieOptions,
+    maxAge: REFRESH_MAX_AGE_MS,
+  });
+}
+
+function clearSessionCookies(res) {
+  res.clearCookie("token", authCookieOptions);
+  res.clearCookie("refreshToken", refreshCookieOptions);
 }
 
 function formatUserResponse(user) {
@@ -50,7 +103,21 @@ function formatUserResponse(user) {
     email: user.email,
     displayName: user.displayName || user.username,
     photoURL: user.photoURL || "",
+    authProvider: user.authProvider || "local",
+    defaultSelfDescription: user.defaultSelfDescription || "",
+    hasSavedResume: Boolean(user.savedResumeText && user.savedResumeText.trim()),
+    savedResumeName: user.savedResumeName || "",
+    savedResumeUpdatedAt: user.savedResumeUpdatedAt || null,
+    preferredExperienceLevel: user.preferredExperienceLevel || "fresher",
+    role: resolveEffectiveRole(user),
+    isBlocked: Boolean(user.isBlocked),
   };
+}
+
+function getBlockedUserMessage(user) {
+  return user?.blockedReason
+    ? `Account suspended: ${user.blockedReason}`
+    : "Your account has been suspended by an administrator.";
 }
 
 // Stream the in-memory image buffer to Cloudinary without creating a local temporary file.
@@ -76,9 +143,16 @@ async function uploadToCloudinary(buffer, userId) {
   });
 }
 
+const ALLOWED_EXPERIENCE_LEVELS = new Set(["fresher", "mid", "senior"]);
+
 async function updateProfileController(req, res) {
   try {
-    const { displayName } = req.body || {};
+    const {
+      displayName,
+      defaultSelfDescription,
+      preferredExperienceLevel,
+      clearSavedResume,
+    } = req.body || {};
     const userId = req.user?.id;
 
     if (!userId) {
@@ -107,6 +181,28 @@ async function updateProfileController(req, res) {
           message: "Display name must be 80 characters or fewer",
         });
       }
+    }
+
+    if (defaultSelfDescription !== undefined) {
+      if (typeof defaultSelfDescription !== "string") {
+        return res.status(400).json({
+          message: "Default self-description must be text",
+        });
+      }
+      if (defaultSelfDescription.trim().length > 10000) {
+        return res.status(400).json({
+          message: "Default self-description must be 10000 characters or fewer",
+        });
+      }
+    }
+
+    if (
+      preferredExperienceLevel !== undefined &&
+      !ALLOWED_EXPERIENCE_LEVELS.has(preferredExperienceLevel)
+    ) {
+      return res.status(400).json({
+        message: "Invalid experience level selection",
+      });
     }
 
     const user = await userModel.findById(userId);
@@ -139,6 +235,7 @@ async function updateProfileController(req, res) {
 
         const uploadResult = await uploadToCloudinary(req.file.buffer, userId);
         newPhotoURL = uploadResult.secure_url;
+        scheduleAutoThresholdCheck();
       } catch (uploadError) {
         console.error("Cloudinary upload error:", uploadError.message);
         return res.status(502).json({
@@ -149,6 +246,20 @@ async function updateProfileController(req, res) {
 
     if (displayName !== undefined) {
       user.displayName = displayName.trim();
+    }
+
+    if (defaultSelfDescription !== undefined) {
+      user.defaultSelfDescription = defaultSelfDescription.trim();
+    }
+
+    if (preferredExperienceLevel !== undefined) {
+      user.preferredExperienceLevel = preferredExperienceLevel;
+    }
+
+    if (clearSavedResume === true || clearSavedResume === "true") {
+      user.savedResumeText = "";
+      user.savedResumeName = "";
+      user.savedResumeUpdatedAt = null;
     }
 
     user.photoURL = newPhotoURL;
@@ -227,6 +338,8 @@ async function googleLoginController(req, res) {
             password: randomPassword,
             displayName: payload.name || baseName,
             photoURL: payload.picture || "",
+            authProvider: "google",
+            role: isConfiguredAdminEmail(email) ? "admin" : "user",
           });
           break;
         } catch (createError) {
@@ -242,12 +355,14 @@ async function googleLoginController(req, res) {
       }
     }
 
-    const token = signAuthToken(user);
+    if (user.isBlocked) {
+      clearSessionCookies(res);
+      return res.status(403).json({
+        message: getBlockedUserMessage(user),
+      });
+    }
 
-    res.cookie("token", token, {
-      ...authCookieOptions,
-      maxAge: SESSION_MAX_AGE_MS,
-    });
+    await issueSessionCookies(req, res, user);
 
     return res.status(200).json({
       message: "Google login successful",
@@ -310,7 +425,7 @@ async function forgotPasswordController(req, res) {
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
       }
     );
 
@@ -402,9 +517,13 @@ async function resetPasswordController(req, res) {
     }
 
     user.password = await bcrypt.hash(newPassword, 10);
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
+    await refreshSessionModel.deleteMany({ user: user._id }).catch(() => {});
+    await revokeAllUserSessions(user._id, user.tokenVersion);
     await passwordResetModel.deleteOne({ _id: resetRequest._id });
+    clearSessionCookies(res);
 
     return res.status(200).json({
       message: "Password reset successfully",
@@ -630,6 +749,7 @@ async function verifyRegistrationOtpController(req, res) {
         username: pendingRegistration.username,
         email: pendingRegistration.email,
         password: pendingRegistration.password,
+        role: isConfiguredAdminEmail(pendingRegistration.email) ? "admin" : "user",
       });
     } catch (createError) {
       if (createError?.code === 11000) {
@@ -688,12 +808,14 @@ async function loginUserController(req, res) {
       });
     }
 
-    const token = signAuthToken(user);
+    if (user.isBlocked) {
+      clearSessionCookies(res);
+      return res.status(403).json({
+        message: getBlockedUserMessage(user),
+      });
+    }
 
-    res.cookie("token", token, {
-      ...authCookieOptions,
-      maxAge: SESSION_MAX_AGE_MS,
-    });
+    await issueSessionCookies(req, res, user);
 
     return res.status(201).json({
       message: "User Loggedin successfully",
@@ -707,15 +829,73 @@ async function loginUserController(req, res) {
   }
 }
 
+async function refreshSessionController(req, res) {
+  const rawRefresh = req.cookies?.refreshToken;
+
+  if (!rawRefresh) {
+    return res.status(401).json({ message: "Refresh session missing" });
+  }
+
+  try {
+    const tokenHash = hashRefreshToken(rawRefresh);
+    const existingSession = await refreshSessionModel.findOne({ tokenHash }).lean();
+
+    if (!existingSession) {
+      clearSessionCookies(res);
+      return res.status(401).json({ message: "Invalid or expired refresh session" });
+    }
+
+    if (new Date(existingSession.expiresAt) < new Date()) {
+      await refreshSessionModel.deleteOne({ _id: existingSession._id }).catch(() => {});
+      clearSessionCookies(res);
+      return res.status(401).json({ message: "Refresh session expired" });
+    }
+
+    // Consume the refresh token once to detect concurrent replay or token theft.
+    const consumed = await refreshSessionModel.deleteOne({ _id: existingSession._id });
+    if (!consumed || consumed.deletedCount === 0) {
+      await refreshSessionModel.deleteMany({ familyId: existingSession.familyId }).catch(() => {});
+      clearSessionCookies(res);
+      return res.status(401).json({ message: "Session invalidated due to token reuse" });
+    }
+
+    const user = await userModel.findById(existingSession.user).select("-password").lean();
+    if (!user) {
+      await refreshSessionModel.deleteMany({ user: existingSession.user }).catch(() => {});
+      clearSessionCookies(res);
+      return res.status(401).json({ message: "User account not found" });
+    }
+
+    if (user.isBlocked) {
+      await refreshSessionModel.deleteMany({ user: existingSession.user }).catch(() => {});
+      clearSessionCookies(res);
+      return res.status(403).json({ message: getBlockedUserMessage(user) });
+    }
+
+    await issueSessionCookies(req, res, user, existingSession.familyId);
+
+    return res.status(200).json({
+      message: "Session refreshed",
+      user: formatUserResponse(user),
+    });
+  } catch (error) {
+    console.error("Session refresh error:", error.message);
+    return res.status(503).json({
+      message: "Unable to refresh session right now",
+    });
+  }
+}
+
 async function logoutUserController(req, res) {
   const token = req.cookies?.token;
+  const rawRefresh = req.cookies?.refreshToken;
 
   if (token) {
     try {
       const decoded = jwt.decode(token);
       const expiresAt = decoded?.exp
         ? new Date(decoded.exp * 1000)
-        : new Date(Date.now() + SESSION_MAX_AGE_MS);
+        : new Date(Date.now() + ACCESS_MAX_AGE_MS);
 
       await blacklistToken(token, expiresAt);
     } catch (error) {
@@ -723,11 +903,152 @@ async function logoutUserController(req, res) {
     }
   }
 
-  res.clearCookie("token", authCookieOptions);
+  if (rawRefresh) {
+    await refreshSessionModel
+      .deleteOne({ tokenHash: hashRefreshToken(rawRefresh) })
+      .catch((error) => {
+        console.error("Refresh session delete failed:", error.message);
+      });
+  }
+
+  clearSessionCookies(res);
 
   return res.status(200).json({
     message: "User logged out successfully",
   });
+}
+
+async function logoutAllDevicesController(req, res) {
+  const userId = req.user?.id;
+  const token = req.cookies?.token;
+
+  if (!userId) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+
+  try {
+    const updatedUser = await userModel
+      .findByIdAndUpdate(
+        userId,
+        { $inc: { tokenVersion: 1 } },
+        { returnDocument: "after" }
+      )
+      .select("tokenVersion")
+      .lean();
+
+    const nextVersion = updatedUser?.tokenVersion || 1;
+    await Promise.all([
+      refreshSessionModel.deleteMany({ user: userId }),
+      revokeAllUserSessions(userId, nextVersion),
+    ]);
+
+    if (token) {
+      const decoded = jwt.decode(token);
+      const expiresAt = decoded?.exp
+        ? new Date(decoded.exp * 1000)
+        : new Date(Date.now() + ACCESS_MAX_AGE_MS);
+      await blacklistToken(token, expiresAt).catch(() => {});
+    }
+
+    clearSessionCookies(res);
+
+    return res.status(200).json({
+      message: "Signed out from all devices successfully",
+    });
+  } catch (error) {
+    console.error("Sign out all devices error:", error.message);
+    return res.status(503).json({
+      message: "Unable to sign out from all devices right now",
+    });
+  }
+}
+
+async function deleteAccountController(req, res) {
+  const userId = req.user?.id;
+  const accessToken = req.cookies?.token;
+  const { password } = req.body || {};
+
+  if (!userId) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+
+  try {
+    const user = await userModel.findById(userId);
+    if (!user) {
+      clearSessionCookies(res);
+      return res.status(404).json({ message: "User account not found" });
+    }
+
+    if ((user.authProvider || "local") !== "google") {
+      if (typeof password !== "string" || !password) {
+        return res.status(400).json({
+          message: "Please enter your current password to delete your account",
+        });
+      }
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch) {
+        return res.status(401).json({
+          message: "Current password is incorrect",
+        });
+      }
+    }
+
+    const nextVersion = (user.tokenVersion || 0) + 1;
+
+    const userBugReports = await bugReportModel
+      .find({ user: userId })
+      .select("attachments")
+      .lean();
+    const allBugAttachments = userBugReports.flatMap((rep) =>
+      Array.isArray(rep.attachments) ? rep.attachments : []
+    );
+
+    await Promise.all([
+      interviewReportModel.deleteMany({ user: userId }),
+      reportJobModel.deleteMany({ user: userId }),
+      refreshSessionModel.deleteMany({ user: userId }),
+      reviewModel.deleteMany({ user: userId }),
+      bugReportModel.deleteMany({ user: userId }),
+    ]);
+
+    if (allBugAttachments.length > 0) {
+      await destroyCloudinaryAttachments(allBugAttachments);
+    }
+
+    if (
+      user.photoURL &&
+      user.photoURL.includes("res.cloudinary.com") &&
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+    ) {
+      await cloudinary.uploader
+        .destroy(`rprep-ai/profiles/profile_${userId}`, { resource_type: "image" })
+        .catch(() => {});
+    }
+
+    await userModel.deleteOne({ _id: userId });
+
+    await revokeAllUserSessions(userId, nextVersion);
+    if (accessToken) {
+      const decoded = jwt.decode(accessToken);
+      const expiresAt = decoded?.exp
+        ? new Date(decoded.exp * 1000)
+        : new Date(Date.now() + ACCESS_MAX_AGE_MS);
+      await blacklistToken(accessToken, expiresAt).catch(() => {});
+    }
+
+    clearSessionCookies(res);
+
+    return res.status(200).json({
+      message: "Account and all associated data deleted permanently",
+    });
+  } catch (error) {
+    console.error("Account deletion error:", error.message);
+    return res.status(503).json({
+      message: "Unable to delete account right now",
+    });
+  }
 }
 
 async function getMeController(req, res) {
@@ -740,6 +1061,13 @@ async function getMeController(req, res) {
     if (!user) {
       return res.status(401).json({
         message: "User account not found",
+      });
+    }
+
+    if (user.isBlocked) {
+      clearSessionCookies(res);
+      return res.status(403).json({
+        message: getBlockedUserMessage(user),
       });
     }
 
@@ -762,7 +1090,10 @@ module.exports = {
   forgotPasswordController,
   resetPasswordController,
   loginUserController,
+  refreshSessionController,
   logoutUserController,
+  logoutAllDevicesController,
+  deleteAccountController,
   getMeController,
   googleLoginController,
   updateProfileController,

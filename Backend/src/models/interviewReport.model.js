@@ -118,9 +118,109 @@ const preparationPlanSchema = new mongoose.Schema(
     }
 );
 
+const bulletRewriteSchema = new mongoose.Schema(
+    {
+        original: {
+            type: String,
+            required: true
+        },
+        improved: {
+            type: String,
+            required: true
+        },
+        reason: {
+            type: String,
+            required: true
+        }
+    },
+    {
+        _id: false
+    }
+);
 
+const atsAnalysisSchema = new mongoose.Schema(
+    {
+        atsScore: {
+            type: Number,
+            min: 0,
+            max: 100,
+            default: 0
+        },
+        matchedKeywords: {
+            type: [String],
+            default: []
+        },
+        missingKeywords: {
+            type: [String],
+            default: []
+        },
+        bulletRewrites: {
+            type: [bulletRewriteSchema],
+            default: []
+        }
+    },
+    {
+        _id: false
+    }
+);
 
-
+const practiceAttemptSchema = new mongoose.Schema(
+    {
+        questionType: {
+            type: String,
+            enum: ["technical", "behavioral"],
+            required: true
+        },
+        questionIndex: {
+            type: Number,
+            min: 0,
+            required: true
+        },
+        question: {
+            type: String,
+            required: true
+        },
+        userAnswer: {
+            type: String,
+            required: true
+        },
+        overallScore: {
+            type: Number,
+            min: 0,
+            max: 100,
+            required: true
+        },
+        scores: {
+            clarity: { type: Number, min: 0, max: 10, required: true },
+            depth: { type: Number, min: 0, max: 10, required: true },
+            accuracy: { type: Number, min: 0, max: 10, required: true },
+            structure: { type: Number, min: 0, max: 10, required: true }
+        },
+        modelFeedback: {
+            type: String,
+            required: true
+        },
+        strengths: {
+            type: [String],
+            default: []
+        },
+        improvements: {
+            type: [String],
+            default: []
+        },
+        followUpQuestions: {
+            type: [String],
+            default: []
+        },
+        practicedAt: {
+            type: Date,
+            default: Date.now
+        }
+    },
+    {
+        _id: false
+    }
+);
 
 const interviewReportSchema = new mongoose.Schema(
     {
@@ -134,6 +234,18 @@ const interviewReportSchema = new mongoose.Schema(
             required: true
         },
 
+        experienceLevel: {
+            type: String,
+            enum: ["fresher", "mid", "senior"],
+            default: "fresher"
+        },
+
+        focusMode: {
+            type: String,
+            enum: ["full", "dsa", "system_design", "behavioral"],
+            default: "full"
+        },
+
         interviewerFeedback: {
             type: String,
             required: true
@@ -144,6 +256,11 @@ const interviewReportSchema = new mongoose.Schema(
             min: 0,
             max: 100,
             required: true
+        },
+
+        atsAnalysis: {
+            type: atsAnalysisSchema,
+            default: null
         },
 
         technicalQuestions: {
@@ -172,6 +289,10 @@ const interviewReportSchema = new mongoose.Schema(
         },
         completedTasks: {
             type: [String],
+            default: []
+        },
+        practiceAttempts: {
+            type: [practiceAttemptSchema],
             default: []
         },
         user:{

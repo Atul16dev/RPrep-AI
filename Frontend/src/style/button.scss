@@ -22,22 +22,23 @@
   &.primary-button {
     background: var(--accent-primary);
     color: #ffffff;
-    box-shadow: 0 6px 18px rgba(59, 130, 246, 0.25);
+    box-shadow: var(--shadow-primary);
 
     &:hover:not(:disabled) {
       background: var(--accent-primary-hover);
-      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.36);
+      box-shadow: var(--shadow-primary-hover);
       transform: translateY(-1px);
     }
   }
 
   &.secondary-button {
-    background: rgba(148, 163, 184, 0.08);
+    background: var(--bg-surface);
     border-color: var(--border-default);
     color: var(--text-primary);
+    box-shadow: var(--shadow-xs);
 
     &:hover:not(:disabled) {
-      background: rgba(148, 163, 184, 0.14);
+      background: var(--bg-card-hover);
       border-color: var(--border-strong);
       transform: translateY(-1px);
     }
